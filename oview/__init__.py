@@ -1,8 +1,8 @@
-"""Odoo View DSL —— 统一视图 DSL（元素→视图→视图类型绑定→组合）的生成器。
+"""Odoo View DSL — generator for the unified view DSL (element → view → view type binding → composition).
 
-把规范 docs/dsl_qweb_owl_specification.md 的 IR 降低为：
-  后端 A：标准视图 → ir.ui.view / ir.actions.act_window (Odoo data XML)
-  后端 B：自定义视图 → OWL 组件三件套 (.js/.xml/.scss) + 注册
+Lowers the IR from the specification docs/dsl_qweb_owl_specification.md into:
+  Backend A: standard views → ir.ui.view / ir.actions.act_window (Odoo data XML)
+  Backend B: custom views → OWL component triple (.js/.xml/.scss) + registration
 """
 
 __version__ = "0.1.0"

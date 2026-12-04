@@ -1,14 +1,14 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Odoo View DSL · Designer (canvas)</title>
 <link rel="stylesheet" href="odoo.css" />
-<!-- 依赖本地自托管（vendor/），不再外链 CDN：
-     - 规避第三方脚本的完整性（SRI）风险，离线也能用真实 Ajv Draft 2020-12 校验；
-     - ajv 官方 npm 包不含浏览器独立 UMD 包（dist/*.js 均为 CJS 片段），
-       故 ajv2020.bundle.js 由 esbuild 从 ajv@8.12.0 的 Ajv2020 入口打包生成。 -->
+<!-- Dependencies are self-hosted locally (vendor/), no CDN links:
+     - avoids third-party script integrity (SRI) risks and works offline with real Ajv Draft 2020-12 validation;
+     - the official ajv npm package ships no standalone browser UMD build (dist/*.js are CJS fragments),
+       so ajv2020.bundle.js is bundled by esbuild from the Ajv2020 entry point of ajv@8.12.0. -->
 <script src="vendor/js-yaml.min.js"></script>
 <script src="vendor/ajv2020.bundle.js"></script>
 <style>
@@ -23,9 +23,11 @@
   header{padding:12px 18px;border-bottom:1px solid var(--border);background:var(--card);display:flex;align-items:baseline;gap:12px}
   header h1{font-size:15px;margin:0}
   header p{margin:0;color:var(--muted);font-size:12px}
+  header label{display:inline-flex;align-items:center;gap:6px;margin:0;white-space:nowrap}
+  header select{width:auto;padding:2px 6px;font-size:12px}
   .pill{display:inline-block;font-size:11px;padding:1px 7px;border-radius:999px;background:#e2e8f0;color:#334155;margin-left:6px}
   .wrap{display:flex;gap:0;height:calc(100vh - 82px)}
-  /* 页面级 contentinfo：每页仅一个；画布里的 Odoo <header>/<footer> 仿真节点用 <div> 承载 */
+  /* Page-level contentinfo: exactly one per page; simulated Odoo <header>/<footer> nodes on the canvas are carried by <div> */
   footer.pagefoot{padding:6px 18px;border-top:1px solid var(--border);background:var(--card);
     color:var(--muted);font-size:12px;display:flex;gap:10px;align-items:center;min-height:33px}
   .col{overflow:auto;padding:14px}
@@ -56,7 +58,7 @@
   .modlist{margin-top:4px}
   .moditem{font-size:12px;color:var(--text);background:#f1f5f9;border:1px solid var(--border);border-radius:8px;padding:5px 9px;margin-bottom:5px}
 
-  /* 工具箱：字段面板 */
+  /* Toolbox: fields panel */
   .palette{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
   .chip{font-size:12px;padding:4px 9px;border:1px solid var(--border2);border-radius:999px;background:#f8fafc;cursor:grab;user-select:none}
   .chip:hover{border-color:var(--accent);color:var(--accent)}
@@ -66,7 +68,7 @@
   .addbtns.structural{width:100%;margin-top:2px;padding-top:8px;border-top:1px dashed var(--border)}
   .tree{font-size:12px;font-family:ui-monospace,Menlo,monospace;color:var(--muted);white-space:pre;margin-top:6px;max-height:200px;overflow:auto}
 
-  /* 画布 */
+  /* Canvas */
   .canvas-bar{display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--border);background:var(--card)}
   .canvas-bar .hint{color:var(--muted);font-size:12px}
   .canvas{padding:18px;min-height:calc(100% - 45px)}
@@ -101,7 +103,7 @@
   .cv-dropzone{border:2px dashed var(--border2);border-radius:8px;padding:9px;text-align:center;color:var(--muted);font-size:12px;margin:8px 0;transition:.1s}
   .cv-dropzone.over{border-color:var(--accent);background:#eff6ff;color:var(--accent)}
 
-  /* 检查器 / 输出 */
+  /* Inspector / output */
   .insp-title{font-size:13px;font-weight:600;margin:0 0 8px;display:flex;justify-content:space-between;align-items:center}
   .status{padding:8px 10px;border-radius:8px;font-size:13px;margin-bottom:10px}
   .status.ok{background:#dcfce7;color:#14532d;border:1px solid #bbf7d0}
@@ -115,7 +117,7 @@
   details summary{cursor:pointer;color:var(--accent);font-size:12px}
   code{background:#eef2ff;padding:1px 5px;border-radius:5px;font-size:12px}
 
-  /* 图层 / 切片（Layers / Slices） */
+  /* Layers / Slices */
   .layers{display:flex;flex-direction:column;gap:7px;margin-top:4px}
   .layer{border:1px solid var(--border);border-radius:9px;padding:8px 9px;background:#f8fafc;cursor:pointer;transition:.1s}
   .layer:hover{border-color:var(--accent)}
@@ -140,7 +142,7 @@
   .patch-elems .chip .x{color:var(--muted);margin-left:2px;cursor:pointer}
   .patch-elems .chip .x:hover{color:#b91c1c}
 
-  /* 自定义注册表卡片：可见 label + 紧跟控件；输入时不重建左栏，避免打字丢焦点 */
+  /* Custom registry cards: visible label + adjacent control; typing does not rebuild the left column, so focus is kept */
   .reg-card h3{font-size:11px;margin:12px 0 6px;color:var(--accent);letter-spacing:.02em}
   .reg-item{border:1px solid var(--border2);border-radius:9px;padding:8px;margin:8px 0;background:#fbfcfe}
   .reg-item > button{margin-top:8px}
@@ -148,9 +150,9 @@
   .reg-card .muted{line-height:1.45}
   .reg-item select{min-block-size:24px}
 
-  /* 原生 <dialog>：showModal() 自带 inert / 焦点 containment / Esc / 焦点返回。
-     不手写 role="dialog"、aria-modal、焦点陷阱或 Esc handler；
-     也不用 html/body 的 overflow:hidden 锁滚动（会移除根滚动条并导致布局位移）。 */
+  /* Native <dialog>: showModal() provides inert / focus containment / Esc / focus return.
+     No hand-written role="dialog", aria-modal, focus trap or Esc handler;
+     no html/body overflow:hidden scroll lock either (it removes the root scrollbar and shifts layout). */
   dialog{border:1px solid var(--border2);border-radius:12px;padding:16px 18px;
     max-width:min(420px,calc(100vw - 32px));color:var(--text);background:var(--card);
     box-shadow:0 12px 32px #0f172a33}
@@ -164,14 +166,15 @@
 <body>
 <header>
   <h1>Odoo View DSL · Designer <span class="pill">canvas</span></h1>
-  <p>画布式：左=工具箱，中=画布（所见即所得），右=检查器+DSL。设计器只产出 DSL，转换交给 <code>oview.pipeline</code>。</p>
+  <p data-i18n="ui.headerLead">Canvas-based: left = toolbox, center = canvas (WYSIWYG), right = inspector + DSL. The Designer produces only DSL; conversion is handled by <code>oview.pipeline</code>.</p>
+  <label>Language <select id="langSwitch"><option value="en">English</option><option value="zh">中文</option></select></label>
 </header>
 
-<!-- 原生模态对话框：替代 window.alert（showModal 提供语义、焦点管理与 Esc 关闭） -->
+<!-- Native modal dialog: replaces window.alert (showModal provides semantics, focus management and Esc closing) -->
 <dialog id="noticeDialog" aria-labelledby="noticeTitle">
-  <h2 id="noticeTitle">提示</h2>
+  <h2 id="noticeTitle" data-i18n="ui.noticeTitle">Notice</h2>
   <p id="noticeBody"></p>
-  <form method="dialog"><button value="ok" autofocus class="sm primary">知道了</button></form>
+  <form method="dialog"><button id="noticeOk" value="ok" autofocus class="sm primary" data-i18n="ui.noticeOk">OK</button></form>
 </dialog>
 
 <main class="wrap">
@@ -186,10 +189,11 @@
 </main>
 
 <footer class="pagefoot">
-  <span>Designer 只产出 DSL；权威结果以 <code>python3 -m oview.pipeline</code> 为准。</span>
-  <span>画布中的 <code>header</code> / <code>footer</code> 是 Odoo arch 结构条，不是本页的页面区域。</span>
+  <span data-i18n="ui.footerNote">The Designer produces only DSL; the authoritative result is <code>python3 -m oview.pipeline</code>.</span>
+  <span data-i18n="ui.footerCanvasNote">The <code>header</code> / <code>footer</code> in the canvas are Odoo arch structural bars, not page regions of this document.</span>
 </footer>
 
+<script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

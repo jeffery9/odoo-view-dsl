@@ -1,129 +1,139 @@
-# Odoo 统一视图 DSL · 中心仓库
+# Odoo Unified View DSL · Central Repository
 
-> **本仓库（`odoo-view-dsl/`）是「Odoo 统一视图 DSL」项目的中心仓库（Central Repository / 唯一事实来源）。**
-> 设计规范、生成器、静态校验器、参考样例**同仓共存**，不再分散于多个技能目录，从根上消除规范与实现对齐漂移。
+> **Language:** English (default) | [中文](docs/zh/README.md) | [Documentation index](docs/README.md)
 
-把规范 **`docs/dsl_qweb_owl_specification.md`**（本仓库内）的「统一视图 DSL」(元素 → 视图 → 视图类型绑定 → 组合) 降低为可落地的 Odoo 产物。
+> **This repository (`odoo-view-dsl/`) is the central repository (Central Repository / single source of truth) of the "Odoo Unified View DSL" project.**
+> The design specification, generator, static validator, and reference examples **coexist in the same repository**, no longer scattered across multiple skill directories, fundamentally eliminating drift between the specification and its implementation.
 
-> **一句话使命（双面定位）**：DSL 用来自**快速使用原生 view type 与原生 view element**，也用来**精确定义自定义 view type 与自定义 view element**。
-> 边界：自定义元素"定义/接入"归 DSL、"实现（OWL JS 逻辑）"归 OWL；DSL 是 QWeb 的加速层而非替代。详见 `docs/dsl_qweb_owl_specification.md` §0.7。
+This lowers the "Unified View DSL" (Element → View → ViewTypeBinding → Composition) of the specification **`docs/en/dsl_qweb_owl_specification.md`** (within this repository) into actionable Odoo artifacts.
 
-## 中心仓库定位
+> **One-sentence mission (dual positioning)**: The DSL is used to **quickly use native view types and native view elements**, and also to **precisely define custom view types and custom view elements**.
+> Boundary: the "definition/integration" of custom elements belongs to the DSL, while "implementation (OWL JS logic)" belongs to OWL; the DSL is an acceleration layer for QWeb, not a replacement. See `docs/en/dsl_qweb_owl_specification.md` §0.7.
 
-本仓库收敛原本散落在 Odoo AI 软件工厂技能体系中的相关资产，作为统一视图 DSL 的**演进主场与权威载体**：
+## Central Repository Positioning
 
-| 支柱 | 位置 | 职责 |
+This repository consolidates the relevant assets originally scattered across the Odoo AI Software Factory skill system, serving as the **primary venue and authoritative carrier** for the evolution of the Unified View DSL:
+
+| Pillar | Location | Responsibility |
 | :--- | :--- | :--- |
-| **设计规范** | `docs/dsl_qweb_owl_specification.md` | 四层模型（Element → View → ViewTypeBinding → Composition）+ QWeb/OWL 定位 + 校验约束，唯一事实来源 |
-| **生成器** | `oview/` | 两个编译后端：标准视图 → `ir.ui.view`；自定义视图 → OWL 三件套 |
-| **反向转换** | `oview/to_dsl.py` | Odoo 视图 arch → DSL（把存量视图迁移进 `designer → dsl → odoo` 工作流） |
-| **静态校验器** | `validator/` | `dsl_validate`（IR 快筛）+ `rng_validate`（RNG 终审） |
-| **结构契约** | `schema/dsl_schema.yaml`（默认）`schema/dsl_schema.json`（等价） | JSON Schema (Draft 2020-12) 形式化四层模型；编辑器校验 + 离线结构门禁 |
-| **参考样例** | `examples/` | 标准+组合、自定义 OWL 端到端样例 |
+| **Design specification** | `docs/en/dsl_qweb_owl_specification.md` | Four-layer model (Element → View → ViewTypeBinding → Composition) + QWeb/OWL positioning + validation constraints, single source of truth |
+| **Generator** | `oview/` | Two compilation backends: standard views → `ir.ui.view`; custom views → OWL trio |
+| **Reverse conversion** | `oview/to_dsl.py` | Odoo view arch → DSL (migrating existing views into the `designer → dsl → odoo` workflow) |
+| **Static validator** | `validator/` | `dsl_validate` (IR quick screening) + `rng_validate` (RNG final review) |
+| **Structural contract** | `schema/dsl_schema.yaml` (default), `schema/dsl_schema.json` (equivalent) | JSON Schema (Draft 2020-12) formalizes the four-layer model; editor validation + offline structural gate |
+| **Reference examples** | `examples/` | Standard + composition, custom OWL end-to-end examples |
 
-**与上游技能的关系**：`odoo-ux-expert`（QWeb/OWL 概念所有者）、`odoo-qweb-diagnostics`（校验引擎来源）、`odoo-kernel-expert`（模型/ORM 边界）是概念的*来源*；本仓库负责把这些概念**落地、实现并持续演进**，技能内的指针统一回指本仓库。
+**Relationship with upstream skills**: `odoo-ux-expert` (owner of QWeb/OWL concepts), `odoo-qweb-diagnostics` (source of the validation engine), and `odoo-kernel-expert` (model/ORM boundary) are the *sources* of the concepts; this repository is responsible for **landing, implementing, and continuously evolving** these concepts, with pointers within the skills all pointing back to this repository.
 
-## 目标
+## Goals
 
-DSL 单一事实来源 → 两个编译后端：
+DSL single source of truth → two compilation backends:
 
-- **后端 A（标准视图）**：`ir.ui.view`(primary + extension) + `ir.actions.act_window`，输出 Odoo `data` XML。
-- **后端 B（自定义视图）**：OWL 组件三件套 `.js` / `.xml`(QWeb) / `.scss` + `ir.actions.client` 注册。
+- **Backend A (standard views)**: `ir.ui.view` (primary + extension) + `ir.actions.act_window`, outputs Odoo `data` XML.
+- **Backend B (custom views)**: OWL component trio `.js` / `.xml` (QWeb) / `.scss` + `ir.actions.client` registration.
 
-> OWL 只是自定义视图的**构建框架**，不是 DSL；QWeb 是两种后端共用的模板子语言（规范 §0/§1）。
+> OWL is merely the **construction framework** for custom views, not the DSL; QWeb is the templating sublanguage shared by both backends (specification §0/§1).
 
-## 安装
+## Installation
 
 ```bash
 pip install pyyaml lxml
 ```
 
-## 用法
+## Usage
 
 ```bash
-# 标准视图 + 组合（form/list/search + act_window）
+# Standard views + composition (form/list/search + act_window)
 python3 -m oview.pipeline examples/sale_order.yaml --out outputs
 
-# 自定义视图（OWL 组件，旧兼容写法）
+# Custom views (OWL components, legacy compatible syntax)
 python3 -m oview.pipeline examples/custom_widget.yaml --out outputs
 
-# 三类自定义注册表（自定义 view type / view element / client action）
+# Three types of custom registries (custom view type / view element / client action)
 python3 -m oview.pipeline examples/custom_registry.yaml --out outputs
 ```
 
-> **DSL 主语言 = YAML**：示例与文档一律以 `.yaml` 书写（可读、可注释、可多行）。加载器同时接受 `.json`（兼容/程序生成），但**不推荐**作为手写格式。
+> **DSL primary language = YAML**: examples and documentation are always written in `.yaml` (readable, commentable, multi-line). The loader also accepts `.json` (for compatibility / programmatic generation), but it is **not recommended** as a hand-written format.
 
-生成后自动串联校验：`dsl_validate`(IR 快筛) → 生成 arch → `rng_validate`(RNG 终审)。
+Validation is automatically chained after generation: `dsl_validate` (IR quick screening) → generate arch → `rng_validate` (RNG final review).
 
-## 反向转换：Odoo 视图 → DSL（`oview/to_dsl.py`）
+## Reverse Conversion: Odoo Views → DSL (`oview/to_dsl.py`)
 
-把**已有的 Odoo 视图**（ir.ui.view 的 arch XML，或单段 arch 片段）反转为 DSL，
-用于把存量视图迁移进 `designer → dsl → odoo` 工作流（先在 designer 里可视化编辑，再生成）。
+Reverse **existing Odoo views** (the arch XML of an ir.ui.view, or a single arch fragment) into DSL,
+to migrate existing views into the `designer → dsl → odoo` workflow (edit visually in the designer first, then generate).
 
 ```bash
-# 含 ir.ui.view record 的 data XML（单次或批量）→ DSL YAML
+# Data XML containing ir.ui.view records (single or batch) → DSL YAML
 python3 -m oview.to_dsl views.xml --model sale.order --out sale_dsl.yaml
 
-# 纯 arch 片段（根即 form/tree/search…）→ 需 --model 指明模型
+# Pure arch fragment (root is form/tree/search…) → requires --model to specify the model
 python3 -m oview.to_dsl form_fragment.xml --model sale.order
 
-# 想拿 JSON 而非 YAML
+# To get JSON instead of YAML
 python3 -m oview.to_dsl views.xml --json
 
-# 外部基视图切片（arch 根为 <data>）无法从内容推断视图类型时指定
+# Specify this when an external base view slice (arch root is <data>) cannot infer the view type from content
 python3 -m oview.to_dsl views.xml --model sale.order --view-type form
 
-# 带自定义注册表还原：命中 viewElements[].tag 的标签 → customElement，注册表写回产物
+# Restore with a custom registry: tags matching viewElements[].tag → customElement, registry written back into the output
 python3 -m oview.to_dsl views.xml --registries examples/custom_registry.yaml --out sale_dsl.yaml
 ```
 
-### 转换策略（与正向生成器对称）
+### Conversion Strategy (symmetric with the forward generator)
 
-- **结构化映射**：`field` `group` `div` `notebook`/`page` `button` `separator` `label` `filter` `header` `footer` 干净反转为对应 DSL Element；属性（`string`/`widget`/`invisible`/`readonly`/`required`/`domain`/`context`/`groups`/`col`/`colspan`/`nolabel`/`for`/`options`…）原样保留并按 schema 类型回转（`colspan`→integer、`nolabel`→boolean），`decoration-*` 等长尾进 `extra`。
-- **`attrs` 单键提取**：`attrs="{'invisible': [...]}"` 提取为 `invisible` 字段；多键/未知键无法干净表达 → 整段 `raw` 逃逸（不丢信息）。
-- **`raw` 逃逸舱**：不在 DSL 元素词汇的标签（如 `<newline>`、`<searchpanel>`）整段保留为 `raw`（必带 `reason`），保证产物通过 schema 校验且可回写为原文。
-- **只有 `sheet` 穿透，其余结构标签全部结构化**：`sheet` 是无 DSL 对应概念的纯布局容器，展开其子元素避免整段 raw 吞掉内部结构；`header`/`footer`/`div`/`label` 是已实现的一等元素，反转为 `{kind, children?, ...attrs}`，属性与子节点无损保留（`label` 不再只留 `for`/`string`，`div` 不再被穿透吞掉）。
-- **inherit → 切片（extension）**：同文件内继承（`<field name="inherit_id" ref="..."/>`）反转为 `mode: extension` + `inherit` + `patches`（xpath/position 还原）；**跨模块继承保留为含 `.` 的字面外部基视图引用**，仍是合法切片，不再降级成「缺 inherit」的非法 DSL。
-- **`<attribute>` 结构化反转**：`<xpath position="attributes"><attribute name="invisible">1</attribute></xpath>` → `patch.attrs[]`；其余 position → `patch.elements[]`，与 `schema/$defs/Patch` 一一对应，round-trip 不丢信息。
-- **层栈规范化**：同一 `(model, viewType)` 的多个视图按「primary 优先 + priority 升序」输出，保证层 0 恒为基础层。
-- **多视图聚合**：同一 `(model, viewType)` 的多个 ir.ui.view 自动聚成一个 ViewTypeBinding。
-- **自定义元素（可选 `--registries`）**：传入原始 spec / `collect_registry()` 输出时，命中 `viewElements[].tag` 的 arch 标签反转为 `{kind: customElement, ref, props}`，并把 `viewTypes[]` / `viewElements[]` 原样写回产物；未提供时按既有行为退化为 `raw`（注册表无法从 arch 推断）。
+- **Structured mapping**: `field` `group` `div` `notebook`/`page` `button` `separator` `label` `filter` `header` `footer` are cleanly reversed into corresponding DSL Elements; attributes (`string`/`widget`/`invisible`/`readonly`/`required`/`domain`/`context`/`groups`/`col`/`colspan`/`nolabel`/`for`/`options`…) are preserved as-is and converted back according to schema types (`colspan`→integer, `nolabel`→boolean), while long-tail attributes such as `decoration-*` go into `extra`.
+- **Single-key `attrs` extraction**: `attrs="{'invisible': [...]}"` is extracted into an `invisible` field; multiple keys / unknown keys cannot be cleanly expressed → the whole segment escapes as `raw` (no information loss).
+- **`raw` escape hatch**: tags outside the DSL element vocabulary (such as `<newline>`, `<searchpanel>`) are preserved wholesale as `raw` (with a mandatory `reason`), ensuring the output passes schema validation and can be written back to the original text.
+- **Only `sheet` penetrates; all other structural tags are structured**: `sheet` is a pure layout container with no corresponding DSL concept, so its child elements are expanded to avoid raw swallowing the internal structure; `header`/`footer`/`div`/`label` are implemented first-class elements, reversed into `{kind, children?, ...attrs}` with attributes and child nodes preserved losslessly (`label` no longer keeps only `for`/`string`, and `div` is no longer swallowed by penetration).
+- **inherit → slice (extension)**: in-file inheritance (`<field name="inherit_id" ref="..."/>`) is reversed into `mode: extension` + `inherit` + `patches` (xpath/position restored); **cross-module inheritance is preserved as a literal external base view reference containing `.`**, still a valid slice, no longer degraded into invalid DSL with "missing inherit".
+- **Structured reversal of `<attribute>`**: `<xpath position="attributes"><attribute name="invisible">1</attribute></xpath>` → `patch.attrs[]`; other positions → `patch.elements[]`, corresponding one-to-one with `schema/$defs/Patch`, with no information loss in round-trip.
+- **Layer stack normalization**: multiple views with the same `(model, viewType)` are output in "primary first + ascending priority" order, ensuring layer 0 is always the base layer.
+- **Multi-view aggregation**: multiple ir.ui.view records with the same `(model, viewType)` are automatically aggregated into one ViewTypeBinding.
+- **Custom elements (optional `--registries`)**: when the raw spec / `collect_registry()` output is passed in, arch tags matching `viewElements[].tag` are reversed into `{kind: customElement, ref, props}`, and `viewTypes[]` / `viewElements[]` are written back into the output verbatim; when not provided, it degrades to `raw` as before (registries cannot be inferred from arch).
 
-### 已知限制
+### Known Limitations
 
-- **`compositions` / `actions` / `menus` 不反向生成**：它们来自 Odoo 其它记录（`ir.actions.act_window` / `ir.ui.menu`），输出头部已注明「请手工补充」。
-- **自定义视图的 OWL 模板内容不在 data XML**：模板在生成物的 `static/src/xml/*.xml`，反向转换只能恢复类型绑定骨架（空 `elements`），模板内容需人工补回；`--registries` 可保证注册表与 `customElement` 引用不丢。
-- **外部基视图存在性需 Odoo 运行时核验**：跨模块 `inherit` 以字面 xml_id 保留；切片内容（xpath/position、attrs、elements）已完整反转。
-- **存量 `@string` / `@for` 定位**：原文保留（不丢信息），但显式告警；本仓库只允许 `@name` 作为唯一稳定定位键（见下节）。
-- 反向产物经正向 `pipeline` round-trip 已验证：`button.class`、`field.options`、attrs 提取等均能完整写回 arch（正向生成器已同步增强以支持这两项）。
+- **`compositions` / `actions` / `menus` are not reverse-generated**: they come from other Odoo records (`ir.actions.act_window` / `ir.ui.menu`), and the output header already notes "please add manually".
+- **Custom view OWL template content is not in the data XML**: templates are in the generated `static/src/xml/*.xml`; reverse conversion can only restore the type-binding skeleton (empty `elements`), and template content must be added back manually; `--registries` ensures registries and `customElement` references are not lost.
+- **The existence of external base views must be verified at Odoo runtime**: cross-module `inherit` is preserved as a literal xml_id; slice content (xpath/position, attrs, elements) has been fully reversed.
+- **Legacy `@string` / `@for` locating**: the original text is preserved (no information loss) but an explicit warning is issued; this repository only allows `@name` as the sole stable locating key (see the next section).
+- The reverse output has been verified through a forward `pipeline` round-trip: `button.class`, `field.options`, attrs extraction, etc. can all be written back into arch completely (the forward generator has been synchronously enhanced to support these two items).
 
-## 目录结构
+## Directory Structure
 
 ```
 docs/
-  dsl_qweb_owl_specification.md   # 统一视图 DSL 设计规范（四层模型 + QWeb/OWL + 校验），本仓库唯一事实来源
+  README.md                       # Bilingual documentation index (English default)
+  en/                             # English documentation set (default)
+  zh/                             # Complete Chinese documentation set (second language)
+  dsl_qweb_owl_specification.md   # Compatibility stub → docs/en/ + docs/zh/ specifications
+designer/         # Canvas designer prototype: intent → DSL
+  i18n.js                         # English/Chinese message catalogs (English default)
+  models/zh/                      # Chinese variants of the sample model definitions
+designer-owl/     # OWL-component designer prototype: intent → DSL
+  i18n.js                         # English/Chinese message catalogs (English default)
 oview/
-  model.py        # 加载 YAML/JSON → IR；binding 层 model/viewType 继承回退
-  qweb_ir.py      # Element → QWeb IR 节点 → arch XML（含 raw 降级、extra、高级元素）
-  backend_a.py    # 标准：View→ir.ui.view(primary/extension)；Composition→act_window
-  backend_b.py    # 自定义：View→OWL 三件套 + 注册
-  pipeline.py     # 校验→生成→落盘 主链路
-  to_dsl.py       # 反向转换：Odoo 视图 arch → DSL（存量迁移）
-validator/        # vendored：dsl_validate.py + rng_validate.py（来自 odoo-qweb-diagnostics）
-schema/           # dsl_schema.yaml（默认）+ dsl_schema.json（等价）：JSON Schema 结构契约 + validate.py（自检脚本）
-examples/         # sale_order.yaml（标准+组合）、custom_widget.yaml（OWL）、partner_combo.yaml（组合含自定义视图）、
-                  # sale_order_layers.yaml（三层继承链 + 跨模块外部基视图切片）、
-                  # custom_registry.yaml（三类自定义注册表端到端样例）
-outputs/          # 生成产物（按 module 分包，已被 .gitignore 忽略）
-tests/            # regression.py（B1/B2/G3）、test_to_dsl.py（反向转换）、test_layers.py（层栈/切片全链路）、
-                  # test_custom_registry.py（三类自定义注册表全链路）
+  model.py        # Load YAML/JSON → IR; binding-layer model/viewType inheritance fallback
+  qweb_ir.py      # Element → QWeb IR nodes → arch XML (including raw degradation, extra, advanced elements)
+  backend_a.py    # Standard: View→ir.ui.view(primary/extension); Composition→act_window
+  backend_b.py    # Custom: View→OWL trio + registration
+  pipeline.py     # Validation→generation→disk-write main pipeline
+  to_dsl.py       # Reverse conversion: Odoo view arch → DSL (existing-view migration)
+validator/        # vendored: dsl_validate.py + rng_validate.py (from odoo-qweb-diagnostics)
+schema/           # dsl_schema.yaml (default) + dsl_schema.json (equivalent): JSON Schema structural contract + validate.py (self-check script)
+examples/         # sale_order.yaml (standard+composition), custom_widget.yaml (OWL), partner_combo.yaml (composition with custom view),
+                  # sale_order_layers.yaml (three-layer inheritance chain + cross-module external base view slice),
+                  # custom_registry.yaml (end-to-end example of three types of custom registries)
+outputs/          # Generated artifacts (packaged by module, ignored by .gitignore)
+tests/            # regression.py (B1/B2/G3), test_to_dsl.py (reverse conversion), test_layers.py (layer stack/slice end-to-end),
+                  # test_custom_registry.py (three types of custom registries end-to-end)
 ```
 
-## DSL 规格格式（顶层，YAML 为主）
+## DSL Specification Format (top level, YAML primary)
 
 ```yaml
 module: dsl_demo
-bindings:                       # 每个 (model, viewType) 下的一组 views，inherit 链接
+bindings:                       # A set of views under each (model, viewType), linked by inherit
   - model: x
     viewType: form
     views:
@@ -148,7 +158,7 @@ bindings:                       # 每个 (model, viewType) 下的一组 views，
           - kind: field
             name: display_name
           # ...
-compositions:                   # 多个 view type 组合成最终屏幕
+compositions:                   # Multiple view types combined into the final screen
   - kind: act_window
     model: x
     views:
@@ -158,209 +168,209 @@ compositions:                   # 多个 view type 组合成最终屏幕
     searchViewRef: [2, "search_base"]
 ```
 
-Element 种类：`field` `group` `div` `notebook` `page` `button` `separator` `label`
-`header` `footer` `subview` `component` `customElement`（引用注册表）`filter`（search）`if` `foreach` `set` `slot` `dynamicAttr`
-`call`（命名片段）`raw`（逃逸舱，必带 reason）。
+Element kinds: `field` `group` `div` `notebook` `page` `button` `separator` `label`
+`header` `footer` `subview` `component` `customElement` (references a registry) `filter` (search) `if` `foreach` `set` `slot` `dynamicAttr`
+`call` (named fragment) `raw` (escape hatch, requires a reason).
 
-> 完整可运行样例见 `examples/sale_order.yaml`（标准+组合）、`examples/custom_widget.yaml`（自定义 OWL）、
-> `examples/partner_combo.yaml`（组合含自定义视图 + 菜单/动作）、`examples/custom_registry.yaml`（三类自定义注册表）。
+> For complete runnable examples, see `examples/sale_order.yaml` (standard + composition), `examples/custom_widget.yaml` (custom OWL),
+> `examples/partner_combo.yaml` (composition with custom view + menus/actions), `examples/custom_registry.yaml` (three types of custom registries).
 
-## 三类自定义注册表（view type / view element / action）
+## Three Types of Custom Registries (view type / view element / action)
 
-此前自定义能力是硬编码的：只有 `viewType: custom` 一种、`kind: component` 一种引用、`actions[]` 只有 url/server。现按规范 §2.1 提供顶层注册表，**先声明后引用**：
+Previously, custom capabilities were hardcoded: only one `viewType: custom`, one kind of reference `kind: component`, and `actions[]` only supported url/server. Now, per specification §2.1, top-level registries are provided, **declare first, then reference**:
 
 ```yaml
-viewTypes:                       # ① 自定义 view type
-  - id: partner_board            # 类型键 → ir.ui.view.type / view_mode / view_registry
+viewTypes:                       # ① Custom view type
+  - id: partner_board            # Type key → ir.ui.view.type / view_mode / view_registry
     name: Partner Board
     className: PartnerBoard
     services: [rpc, notification]
     props: [partnerId]
     tag: my_module.partner_board
-viewElements:                    # ② 自定义 view element
-  - id: status_badge             # 引用名
-    tag: StatusBadge             # 实际写入 arch / QWeb 的标签（缺省 = id）
+viewElements:                    # ② Custom view element
+  - id: status_badge             # Reference name
+    tag: StatusBadge             # The tag actually written into arch / QWeb (default = id)
     props:
       - { name: state, required: true }
-      - { name: label, default: 状态 }
+      - { name: label, default: Status }
 bindings:
   - model: res.partner
-    viewType: partner_board       # ③ 具名引用注册表类型（不再是硬编码 custom）
+    viewType: partner_board       # ③ Named reference to a registered type (no longer hardcoded custom)
     custom: true
     views:
       - id: board
         elements:
-          - kind: customElement    # 引用 viewElements[].id
+          - kind: customElement    # References viewElements[].id
             ref: status_badge
             props: { state: state }
-actions:                         # ④ 自定义客户端动作
+actions:                         # ④ Custom client action
   - id: open_board
     type: client
     tag: my_module.partner_board
     params: { defaultTab: all }
 ```
 
-- **后端 B 以注册表为权威**：`className` / `template` / `tag` / `services` / `props` 来自 `viewTypes[]`；生成的 OWL 三件套在 JS 里 `registry.category("views").add(<id>, ...)`，并产出 `ir.ui.view(type=<id>)` + `ir.actions.client(tag=<tag>)`。具名类型可直接写进 Composition 的 `viewType` 进入 `act_window.view_mode`。
-- **自定义元素按契约展开**：`customElement.ref` 未命中注册表、缺 `required` prop、传入未声明 prop，均由 `dsl_validate.check_registry_refs` 报 ERROR；生成器按 `tag` 输出节点并补 `default`，反向转换可用 `--registries` 无损还原。
-- **自定义 action 显式化**：`type: client` 生成 `ir.actions.client`（`tag`/`params`/`context`/`target`），不再只能由后端 B 隐式生成。
-- **兼容不变**：未注册的 `viewType: custom` + `custom: true` 仍合成隐式注册项（类型键取 view id），`custom_widget.yaml` / `partner_combo.yaml` 无需改写。
-- **边界**：DSL 只负责「定义 + 接入」，OWL 组件的 JS 业务逻辑归 OWL；`props` 值按字符串写入标签属性（动态表达式请用 `component` / `dynamicAttr`）。自定义视图类型不支持 inherit 切片（后端 B 不预合并视图）。
-- 设计器左栏「自定义注册」可直接编排三者，详见 `designer/README.md`；全链路回归见 `tests/test_custom_registry.py`。
+- **Backend B treats the registry as authoritative**: `className` / `template` / `tag` / `services` / `props` come from `viewTypes[]`; the generated OWL trio calls `registry.category("views").add(<id>, ...)` in JS and produces `ir.ui.view(type=<id>)` + `ir.actions.client(tag=<tag>)`. Named types can be written directly into a Composition's `viewType` to enter `act_window.view_mode`.
+- **Custom elements expand according to the contract**: a `customElement.ref` that misses the registry, a missing `required` prop, or an undeclared prop passed in all report ERROR via `dsl_validate.check_registry_refs`; the generator outputs nodes by `tag` and fills in `default`, and reverse conversion can restore them losslessly with `--registries`.
+- **Custom actions made explicit**: `type: client` generates `ir.actions.client` (`tag`/`params`/`context`/`target`), no longer only implicitly generated by Backend B.
+- **Compatibility unchanged**: unregistered `viewType: custom` + `custom: true` still synthesizes an implicit registry entry (type key taken from the view id); `custom_widget.yaml` / `partner_combo.yaml` need no modification.
+- **Boundary**: the DSL is only responsible for "definition + integration", while the JS business logic of OWL components belongs to OWL; `props` values are written into tag attributes as strings (for dynamic expressions, use `component` / `dynamicAttr`). Custom view types do not support inherit slicing (Backend B does not pre-merge views).
+- The designer's left panel "Custom Registry" can orchestrate all three directly; see `docs/en/designer.md` for details; end-to-end regression see `tests/test_custom_registry.py`.
 
-## 怎么被打开 / 挂到哪（actions + menus）
+## How It Is Opened / Where It Is Mounted (actions + menus)
 
-DSL 把"视图如何被打开、挂载到导航何处"也作为**一等语义组件**，与 view type / view element 并列：
+The DSL also treats "how a view is opened and where it is mounted in navigation" as **first-class semantic components**, on par with view type / view element:
 
-- **`compositions[]`** → 视图类 opener：`ir.actions.act_window` / `client`（主流"怎么被打开"）。
-- **`actions[]`** → 非视图类 opener：`type: url`（`ir.actions.act_url`）/ `type: server`（`ir.actions.server`）/ `type: client`（自定义 `ir.actions.client`，见上节）。
-- **`menus[]`**（新增）→ `ir.ui.menu`（"挂到哪"）：`action` 指向 composition id / explicit action id / 字面 xml_id；`parent` 指向 menu id / 字面 xml_id；**容器菜单（无 `action`）合法**，仅作分组父节点。
-- **引用完整性**：`menu.action` / `menu.parent` 悬空（指向未知 id 且非字面 xml_id）会被 `dsl_validate` 报 `MENU_ACTION_DANGLING` / `MENU_PARENT_DANGLING` ERROR（不静默降级）。结构化校验（必填/类型）归 JSON Schema，引用完整性归 IR 校验器，两层各司其职。
+- **`compositions[]`** → view-type openers: `ir.actions.act_window` / `client` (the mainstream "how it is opened").
+- **`actions[]`** → non-view-type openers: `type: url` (`ir.actions.act_url`) / `type: server` (`ir.actions.server`) / `type: client` (custom `ir.actions.client`, see previous section).
+- **`menus[]`** (new) → `ir.ui.menu` ("where it is mounted"): `action` points to a composition id / explicit action id / literal xml_id; `parent` points to a menu id / literal xml_id; **container menus (without `action`) are valid**, serving only as grouping parent nodes.
+- **Referential integrity**: a dangling `menu.action` / `menu.parent` (pointing to an unknown id and not a literal xml_id) is reported as `MENU_ACTION_DANGLING` / `MENU_PARENT_DANGLING` ERROR by `dsl_validate` (no silent degradation). Structural validation (required fields/types) belongs to JSON Schema, referential integrity to the IR validator; the two layers have distinct responsibilities.
 
 ```yaml
 compositions:
   - kind: act_window
-    id: partner_action          # 给 id，供 menus 引用其生成的 action
+    id: partner_action          # Give an id so menus can reference the generated action
     model: res.partner
     name: Partners
     views: [{viewType: list}, {viewType: custom, ref: partner_card}]
 
-actions:                        # 怎么被打开：补足 URL / 服务端动作
+actions:                        # How it is opened: supplement URL / server actions
   - id: open_docs
     type: url
-    name: 文档
+    name: Documentation
     url: https://www.odoo.com/documentation
     target: new
 
-menus:                          # 挂到哪：导航树
+menus:                          # Where it is mounted: navigation tree
   - id: partner_root
-    name: 合作伙伴
+    name: Partners
     sequence: 10
   - id: partner_menu
-    name: 合作伙伴列表
-    parent: partner_root        # 挂到上面那个菜单下
-    action: partner_action      # 引用 Composition 生成的 act_window
+    name: Partner List
+    parent: partner_root        # Mounted under the menu above
+    action: partner_action      # References the act_window generated by the Composition
     sequence: 10
   - id: partner_docs_menu
-    name: 伙伴文档（外链）
+    name: Partner Documentation (External Link)
     parent: partner_root
-    action: open_docs           # 引用 explicit url action
+    action: open_docs           # References the explicit url action
     sequence: 20
 ```
 
-## 结构契约（JSON Schema）
+## Structural Contract (JSON Schema)
 
-`schema/dsl_schema.yaml`（默认）/ `schema/dsl_schema.json` 把规范 §2 的四层模型（Element → View → ViewTypeBinding → Composition）正式化为 **JSON Schema Draft 2020-12**，作为 DSL 的机器可读结构契约。**两份文件字节级等价**（由 JSON 程序化转储，round-trip 一致），校验逻辑通用；因项目以 YAML 为主语言，校验脚本默认优先加载 `.yaml` 版，缺失时回退 `.json`。
+`schema/dsl_schema.yaml` (default) / `schema/dsl_schema.json` formalize the four-layer model of specification §2 (Element → View → ViewTypeBinding → Composition) into **JSON Schema Draft 2020-12**, serving as the machine-readable structural contract of the DSL. **The two files are byte-for-byte equivalent** (programmatically dumped from JSON, round-trip consistent), with shared validation logic; since the project uses YAML as its primary language, the validation script loads the `.yaml` version by default and falls back to `.json` if missing.
 
-- 与 `docs/dsl_qweb_owl_specification.md` §2 IR **一一对应**，YAML/JSON 输入同构；
-- `kind` 枚举对齐**已实现**的生成器/校验器 `KNOWN_KINDS`（`field/group/div/notebook/page/button/separator/label/header/footer/filter/subview/component/customElement/if/foreach/set/slot/dynamicAttr/call/raw`）；规范 §2 另列的 `image/html/newline/searchpanel/groupby/control` 尚未进入生成器，故暂不纳入枚举，以免放过生成器会拒绝的输入；自定义元素不扩枚举（静态枚举无法表达实例数据），统一走 `kind: customElement + ref`；
-- 顶层新增 `viewTypes[]` / `viewElements[]` 两个注册表（`$defs/CustomViewType`、`$defs/CustomViewElement`、`$defs/ViewElementProp`），`Action.type` 扩展 `client` 并用 `if/then` 强制各类型必填字段；跨对象引用完整性归 IR 校验器；
-- 用 `if/then` 强制各元素种类的必填字段（`field→name`、`button→string`、`filter→name`、`foreach→expr+as`、`raw→qweb+reason`、`dynamicAttr→attr+value`、`header`/`footer`→`children`、extension 视图 `→inherit` 等），并对顶层多余键 `additionalProperties:false`；
-- 用 `if/then` 强制**切片的 mode 互斥**（primary 禁 `patches`/`inherit`，extension 禁 `elements`）与 **patch 的 position/载荷互斥**（`attributes` 只收 `attrs`，其余 position 只收 `elements`），`xpath` 非空；
-- 断言式反例校验证明它不是 no-op（见 `schema/validate.py`）。
+- Corresponds **one-to-one** with the §2 IR of `docs/en/dsl_qweb_owl_specification.md`; YAML/JSON inputs are isomorphic;
+- The `kind` enum aligns with the **implemented** generator/validator `KNOWN_KINDS` (`field/group/div/notebook/page/button/separator/label/header/footer/filter/subview/component/customElement/if/foreach/set/slot/dynamicAttr/call/raw`); the `image/html/newline/searchpanel/groupby/control` additionally listed in specification §2 have not yet entered the generator, so they are temporarily excluded from the enum to avoid letting through inputs the generator would reject; custom elements do not extend the enum (a static enum cannot express instance data), all going through `kind: customElement + ref`;
+- Two new top-level registries `viewTypes[]` / `viewElements[]` (`$defs/CustomViewType`, `$defs/CustomViewElement`, `$defs/ViewElementProp`); `Action.type` extended with `client` and `if/then` used to enforce required fields per type; cross-object referential integrity belongs to the IR validator;
+- Use `if/then` to enforce required fields for each element kind (`field→name`, `button→string`, `filter→name`, `foreach→expr+as`, `raw→qweb+reason`, `dynamicAttr→attr+value`, `header`/`footer`→`children`, extension views `→inherit`, etc.), and `additionalProperties:false` for extra top-level keys;
+- Use `if/then` to enforce **mode mutual exclusion for slices** (primary forbids `patches`/`inherit`, extension forbids `elements`) and **position/payload mutual exclusion for patches** (`attributes` accepts only `attrs`, other positions accept only `elements`), with `xpath` non-empty;
+- Assertion-based negative test validation proves it is not a no-op (see `schema/validate.py`).
 
 ```bash
-# 自检：schema 自洽 + 全部样例放行 + 反例拦截（默认 YAML 版 schema）
+# Self-check: schema self-consistency + all examples pass + negative cases blocked (default YAML schema)
 python3 schema/validate.py
-# 校验单个文件
+# Validate a single file
 python3 schema/validate.py examples/partner_combo.yaml
-# 显式指定 schema（JSON 版）
+# Explicitly specify the schema (JSON version)
 python3 schema/validate.py --schema schema/dsl_schema.json examples/partner_combo.yaml
 ```
 
-> 编辑器（VS Code 等）可将 `schema/dsl_schema.yaml` 或 `schema/dsl_schema.json` 作为 YAML 的 `$schema`，获得书写期自动校验与补全。
+> Editors (VS Code, etc.) can use `schema/dsl_schema.yaml` or `schema/dsl_schema.json` as the `$schema` for YAML, obtaining automatic validation and completion during editing.
 
-## 图层 / 切片（Layered inheritance）
+## Layers / Slices (Layered inheritance)
 
-`bindings[].views[]` 不是平铺的视图列表，而是**有序继承层栈**——本仓库把 Odoo 视图继承显式化、可编排的核心概念（规范 §4.1）：
+`bindings[].views[]` is not a flat list of views, but an **ordered inheritance stack** — the core concept by which this repository makes Odoo view inheritance explicit and orchestratable (specification §4.1):
 
-| 层 | `mode` | 内容 | 生成器产物 |
+| Layer | `mode` | Content | Generator Output |
 | :-- | :--- | :--- | :--- |
-| 层 0（基础层 / base） | `primary` | 全量 `elements` | `ir.ui.view`（arch 根视图，无 `inherit_id`） |
-| 层 k>0（切片层 / slice） | `extension` | `inherit` + `patches` | `ir.ui.view(mode=extension, inherit_id, arch=<data><xpath…/></data>)` |
+| Layer 0 (base layer / base) | `primary` | Full `elements` | `ir.ui.view` (arch root view, no `inherit_id`) |
+| Layer k>0 (slice layer / slice) | `extension` | `inherit` + `patches` | `ir.ui.view(mode=extension, inherit_id, arch=<data><xpath…/></data>)` |
 
-**三条不变量**：
+**Three invariants**:
 
-1. **层 0 恒为基础层**。切片 `inherit` 指向前序层，因此链天然无环且收敛；切片按 `priority` 升序应用，设计器以 `16 + 层索引` 自动维护，UI 调序即调整合并顺序。
-2. **切片的根可以是外部基视图**。`inherit` 允许含 `.` 的字面 xml_id（如 `sale.view_order_form`），此时整个 binding 可以没有 primary（纯继承模块）；生成器直接输出 `<field name="inherit_id" ref="sale.view_order_form"/>`，校验器跳过其存在性检查并标注 `EXTERNAL_BASE_VIEW`。
-3. **切片只承载增量**。`patches` 是切片唯一的内容来源，`elements` 被契约禁止（否则生成器会静默丢弃）。`position=attributes` 只收 `attrs`，其余 position 只收 `elements`（`replace` 允许空 `elements` = 删除目标节点）。
+1. **Layer 0 is always the base layer**. A slice's `inherit` points to a previous layer, so the chain is naturally acyclic and convergent; slices are applied in ascending `priority` order, which the designer automatically maintains as `16 + layer index`, and reordering in the UI adjusts the merge order.
+2. **The root of a slice can be an external base view**. `inherit` allows a literal xml_id containing `.` (such as `sale.view_order_form`), in which case the entire binding may have no primary (a pure inheritance module); the generator directly outputs `<field name="inherit_id" ref="sale.view_order_form"/>`, and the validator skips its existence check and marks it `EXTERNAL_BASE_VIEW`.
+3. **Slices carry only increments**. `patches` is the sole content source of a slice, and `elements` is forbidden by the contract (otherwise the generator would silently discard it). `position=attributes` accepts only `attrs`, other positions accept only `elements` (`replace` allows empty `elements` = delete the target node).
 
-**定位铁律**：`patch.xpath` **只允许以 `@name` 作为定位键**。`@string` 是可翻译且可重复的显示标签（两个 `<group string="主要信息">` 完全合法），`@for` 亦可重复，二者都可能命中多个节点 → IR 校验器报 `PATCH_XPATH_UNSTABLE` ERROR。无 `name` 的结构容器不自动生成 xpath，应以其内部字段为锚点（如 `//field[@name="partner_id"]/..`）由作者手写；设计器点选这类容器会给出提示而不是生成不可靠的表达式。
+**Locating iron rule**: `patch.xpath` **only allows `@name` as the locating key**. `@string` is a translatable and repeatable display label (two `<group string="Main Information">` elements are perfectly legal), and `@for` can also repeat; both may match multiple nodes → the IR validator reports `PATCH_XPATH_UNSTABLE` ERROR. Structural containers without `name` do not get an automatically generated xpath; authors should write it by hand using an internal field as an anchor (e.g. `//field[@name="partner_id"]/..`); selecting such a container in the designer gives a hint rather than generating an unreliable expression.
 
-**有效视图（effective view）** = `base arch ⊕ 所有后代切片`。生成器**不预合并**：产出的是层记录集合，合并权归 Odoo 运行时；设计器只提供「沿链预览 / 全部切片叠加」，不产出合并成品。
+**Effective view** = `base arch ⊕ all descendant slices`. The generator **does not pre-merge**: it produces a set of layer records, and merging belongs to the Odoo runtime; the designer only offers "preview along the chain / overlay all slices", and does not produce a merged final product.
 
-**校验职责划分**：结构（mode 互斥、patch 结构、position 互斥、xpath 非空）→ `schema/`；跨层引用与切片内元素（id 唯一、inherit 目标/无环/层序、未知 kind/作用域/raw/extra、定位键唯一性）→ `validator/dsl_validate.py`；arch 语法 → `rng_validate.py`；xpath 目标与字段归属 → Odoo 运行时。
+**Division of validation responsibilities**: structure (mode mutual exclusion, patch structure, position mutual exclusion, non-empty xpath) → `schema/`; cross-layer references and in-slice elements (id uniqueness, inherit target/acyclicity/layer order, unknown kind/scope/raw/extra, locating-key uniqueness) → `validator/dsl_validate.py`; arch syntax → `rng_validate.py`; xpath targets and field ownership → Odoo runtime.
 
 ```bash
-# 三层继承链 + 跨模块外部基视图切片的端到端样例
+# End-to-end example of a three-layer inheritance chain + cross-module external base view slice
 python3 -m oview.pipeline examples/sale_order_layers.yaml --out outputs
-python3 tests/test_layers.py      # 层栈 / 切片全链路回归
+python3 tests/test_layers.py      # Layer stack / slice end-to-end regression
 ```
 
-> 设计器中的对应操作见 `designer/README.md` 的「图层 / 切片」章节。
+> For the corresponding operations in the designer, see the "Layers / Slices" section of `docs/en/designer.md`.
 
-### 结构条 `header` / `footer`
+### Structural Bars `header` / `footer`
 
-Odoo `form` arch 的顶部条与底部条已作为**一等 DSL 元素**贯穿契约、校验、生成、反向转换与设计器（规范 §2 / §6.5）：
+The top and bottom bars of an Odoo `form` arch have become **first-class DSL elements** throughout the contract, validation, generation, reverse conversion, and designer (specification §2 / §6.5):
 
 ```yaml
 elements:
-  - kind: header            # 必须是根 elements 第 1 项，限 form / list
+  - kind: header            # Must be the first item of root elements, limited to form / list
     class: o_statusbar_buttons
     children:
       - kind: button
         name: action_confirm
-        string: 确认订单
+        string: Confirm Order
         type: object
       - kind: field
         name: state
         widget: statusbar
   - kind: group
     children: [{ kind: field, name: partner_id }]
-  - kind: footer            # 必须是根 elements 最后一项，仅 form
+  - kind: footer            # Must be the last item of root elements, form only
     children:
       - kind: button
         name: action_cancel
-        string: 取消
+        string: Cancel
         type: object
 ```
 
-- 生成器按数组顺序输出 `<form><header>…</header>…<footer>…</footer></form>`，**不重排**；`class` / `groups` / `invisible` 等属性透传，`children` 递归生成。
-- 反向转换把 `<header>` / `<footer>` / `<div>` / `<label>` 反转为结构化元素（只有 `sheet` 继续穿透），正→反→正 arch 逐字一致。
-- IR 校验器 `ELEMENT_STRUCTURE` 拦截错位（不在首/末）、重复与嵌套；`ELEMENT_SCOPE_VIOLATION` 拦截 `footer` 出现在非 form 视图。自定义 OWL 模板（`vtype=custom`）拒绝这两种服务端原语。
-- 设计器左栏可一键添加结构条，画布分别渲染状态栏区与底部按钮区，详见 `designer/README.md` 的「顶部条 / 底部条」章节。
+- The generator outputs `<form><header>…</header>…<footer>…</footer></form>` in array order, **without reordering**; attributes such as `class` / `groups` / `invisible` are passed through, and `children` are generated recursively.
+- Reverse conversion turns `<header>` / `<footer>` / `<div>` / `<label>` into structured elements (only `sheet` continues to be penetrated), and the forward → reverse → forward arch is character-for-character identical.
+- The IR validator's `ELEMENT_STRUCTURE` blocks misplacement (not first/last), duplication, and nesting; `ELEMENT_SCOPE_VIOLATION` blocks `footer` appearing in non-form views. Custom OWL templates (`vtype=custom`) reject both kinds of server-side primitives.
+- The designer's left panel can add structural bars with one click, and the canvas renders the status bar area and bottom button area separately; see the "Top Bar / Bottom Bar" section of `docs/en/designer.md` for details.
 
-### 布局块 `div` 与独立标签 `label`
+### Layout Block `div` and Standalone Label `label`
 
-- `div` 是通用布局容器（`{ kind: div, children: [...] }`），可嵌套字段、label、group 甚至其它 div；`class` / `groups` / `invisible` / `colspan` 等属性逐键透传到 arch。生成器递归生成子节点，反向转换不再穿透，`children` 恒输出（含空数组）。
-- `label` 是独立标签（`for` 指向同表单字段名，用于显示关联），`string` / `class` / `colspan` / `nolabel` / `invisible` / `groups` / `help` 等属性完整往返；此前生成器只输出 `for` / `string`、反向把其余塞进 `extra` 而生成器不读，属性在正→反→正中丢失。
-- 二者都是**共享元素**（不限 viewType），`div.children` 与主视图元素走同一套 IR 元素级校验；设计器左栏「+ 布局块 div」/「+ 标签」可一键添加，切片 patch 也能注入 div。
-- **注意**：`label.for` 只用于显示关联，**不是 xpath 定位键**（定位铁律仍只允许 `@name`）；无 `name` 的 div / label 不自动生成 xpath。
+- `div` is a general-purpose layout container (`{ kind: div, children: [...] }`) that can nest fields, labels, groups, and even other divs; attributes such as `class` / `groups` / `invisible` / `colspan` are passed through to the arch key by key. The generator recursively generates child nodes, reverse conversion no longer penetrates, and `children` is always output (including empty arrays).
+- `label` is a standalone tag (`for` points to a field name in the same form, indicating display association), with attributes such as `string` / `class` / `colspan` / `nolabel` / `invisible` / `groups` / `help` round-tripping completely; previously the generator only output `for` / `string` and reverse conversion stuffed the rest into `extra`, which the generator did not read, so attributes were lost in forward → reverse → forward.
+- Both are **shared elements** (not restricted by viewType); `div.children` and main-view elements go through the same set of IR element-level validation; the designer's left panel "+ Layout Block div" / "+ Label" can add them with one click, and slice patches can also inject divs.
+- **Note**: `label.for` is only for display association, **not an xpath locating key** (the locating iron rule still only allows `@name`); divs / labels without `name` do not get an automatically generated xpath.
 
-## 已补全的规范缺口
+## Filled Specification Gaps
 
-| 缺口 | 状态 |
+| Gap | Status |
 |---|---|
-| **G1 生成器**（标准 + 自定义 OWL 三件套） | ✅ 已实现 |
-| **G3 Composition**（view_ids / search_view_id / target / domain / context） | ✅ 已实现 |
-| **B1 `dynamicAttr` map 模式** | ✅ 已修复：map 模式现生成 `t-att`（多属性），不再误生成 `t-att-{attr}` |
-| **B2 未知元素种类拦截** | ✅ 已修复：`dsl_validate` 报 `ELEMENT_UNKNOWN_KIND` ERROR；生成器对未知 kind 直接抛错，不再静默 `<span>` 死节点 |
-| **G3 生成器自保** | ✅ 已加固：自定义（`vtype=custom`）视图拒绝 `notebook/page/separator/filter/subview` 等服务端原语，不依赖「先校验后生成」顺序 |
-| **G1/G2 自定义视图进入组合 + view_registry** | ✅ 已实现：后端 B 额外生成 `ir.ui.view(type=类型键)` 并在 JS 注册 `view_registry`；Composition 可经 `viewType: custom + ref`（旧写法）或具名注册类型引用，进入 `act_window.view_mode` 与 `ir.actions.act_window.view` |
-| **G4 RNG 路径配置化 + SKIP 报告** | ✅ 已修复：`DEFAULT_RNG_DIR` 改为复用 `rng_validate`（尊重 `ODOO_RNG_DIR` 环境变量，去掉硬编码 checkout 路径）；被 SKIP 的视图类型在文末显式报告，不再静默 |
-| **结构契约（JSON Schema）** | ✅ 新增：`schema/dsl_schema.json`（Draft 2020-12）形式化四层模型 + `schema/validate.py` 自检（样例放行 + 反例拦截）；可作为编辑器 `$schema` 与离线结构门禁 |
-| **Fragment 体字段对齐** | ✅ 已修复：`collect_fragments` 现读规范 §2 的 `children`（权威命名），兼容旧 `elements` 写法；此前仅读 `elements` 会导致 `call` 片段静默展开为空 |
-| **L1 切片层一等化** | ✅ 契约（`if/then` mode/patch 互斥）、IR 校验（`patches[].elements` 与主视图同标准）、生成器（按 position 分派、不静默降级）、反向转换（`<attribute>`→`attrs`、层栈排序）全链路对齐 |
-| **跨模块 inherit** | ✅ 现为含 `.` 的字面外部基视图切片；此前降级成「缺 inherit」的非法 DSL。纯继承模块（无 primary）合法 |
-| **`@name` 唯一定位键** | ✅ 禁用 `@string`/`@for`（可重复、可翻译）；IR 校验器报 `PATCH_XPATH_UNSTABLE`，设计器只给带 `name` 的元素生成 xpath，反向转换保留原文并告警 |
-| **正→反→正闭环** | ✅ 修复 `to_dsl._parse_arch` 对带 XML 声明的 Unicode 字符串（lxml 抛 `ValueError`）；`pipeline → to_dsl → pipeline` 现已验证通过 |
-| **`header` / `footer` 结构条** | ✅ 契约（`kind` 枚举 + `children` 必填）、IR 校验（位置/唯一/嵌套/作用域 `ELEMENT_STRUCTURE`）、生成器（顺序不重排、属性透传）、反向转换（不再穿透、结构无损）、设计器（一键添加、状态栏/底部按钮区渲染）全链路打通 |
-| **`div` / `label` 元素** | ✅ `div` 从穿透容器升级为一等布局元素（递归 children、属性透传）；`label` 属性完整往返（`colspan`→integer、`nolabel`→boolean），不再只留 `for`/`string`。契约、校验、生成、反向、设计器全链路打通 |
-| **三类自定义注册表** | ✅ `viewTypes[]` / `viewElements[]` / `actions[].type=client` 成为一等顶层语义；契约（`$defs` + `if/then`）、IR（`check_registry_refs` 引用完整性）、后端 B（注册表为权威生成 OWL 三件套 + view_registry + client action）、Composition（具名类型进 view_mode）、反向（`--registries` 还原 customElement 并写回注册表）、设计器（左栏注册卡片 + 画布投影）全链路打通；旧 `custom: true` 写法逐字兼容 |
+| **G1 Generator** (standard + custom OWL trio) | ✅ Implemented |
+| **G3 Composition** (view_ids / search_view_id / target / domain / context) | ✅ Implemented |
+| **B1 `dynamicAttr` map mode** | ✅ Fixed: map mode now generates `t-att` (multiple attributes), no longer mistakenly generating `t-att-{attr}` |
+| **B2 Unknown element kind blocking** | ✅ Fixed: `dsl_validate` reports `ELEMENT_UNKNOWN_KIND` ERROR; the generator throws an error directly for unknown kinds, no longer silently producing `<span>` dead nodes |
+| **G3 Generator self-protection** | ✅ Hardened: custom (`vtype=custom`) views reject server-side primitives such as `notebook/page/separator/filter/subview`, not relying on the "validate first, then generate" order |
+| **G1/G2 Custom views entering compositions + view_registry** | ✅ Implemented: Backend B additionally generates `ir.ui.view(type=type key)` and registers `view_registry` in JS; a Composition can reference via `viewType: custom + ref` (legacy syntax) or a named registered type, entering `act_window.view_mode` and `ir.actions.act_window.view` |
+| **G4 RNG path configurability + SKIP reporting** | ✅ Fixed: `DEFAULT_RNG_DIR` changed to reuse `rng_validate` (respecting the `ODOO_RNG_DIR` environment variable, removing hardcoded checkout paths); SKIPped view types are explicitly reported at the end, no longer silent |
+| **Structural contract (JSON Schema)** | ✅ Added: `schema/dsl_schema.json` (Draft 2020-12) formalizes the four-layer model + `schema/validate.py` self-check (examples pass + negative cases blocked); usable as an editor `$schema` and an offline structural gate |
+| **Fragment body field alignment** | ✅ Fixed: `collect_fragments` now reads `children` from specification §2 (the authoritative name), while remaining compatible with the legacy `elements` syntax; previously reading only `elements` caused `call` fragments to silently expand to empty |
+| **L1 slice layer first-class status** | ✅ Contract (`if/then` mode/patch mutual exclusion), IR validation (`patches[].elements` held to the same standard as main views), generator (dispatch by position, no silent degradation), reverse conversion (`<attribute>`→`attrs`, layer stack sorting) aligned end-to-end |
+| **Cross-module inherit** | ✅ Now a literal external base view slice containing `.`; previously degraded into invalid DSL with "missing inherit". Pure inheritance modules (no primary) are valid |
+| **`@name` as sole locating key** | ✅ `@string`/`@for` disabled (repeatable, translatable); IR validator reports `PATCH_XPATH_UNSTABLE`, the designer only generates xpath for elements with `name`, and reverse conversion preserves the original text and warns |
+| **Forward → reverse → forward closed loop** | ✅ Fixed `to_dsl._parse_arch` for Unicode strings with an XML declaration (lxml throws `ValueError`); `pipeline → to_dsl → pipeline` is now verified to pass |
+| **`header` / `footer` structural bars** | ✅ Contract (`kind` enum + `children` required), IR validation (position/uniqueness/nesting/scope `ELEMENT_STRUCTURE`), generator (no reordering, attribute passthrough), reverse conversion (no penetration, lossless structure), designer (one-click add, status bar / bottom button area rendering) connected end-to-end |
+| **`div` / `label` elements** | ✅ `div` upgraded from a penetrating container to a first-class layout element (recursive children, attribute passthrough); `label` attributes round-trip completely (`colspan`→integer, `nolabel`→boolean), no longer only `for`/`string`. Contract, validation, generation, reverse conversion, and designer connected end-to-end |
+| **Three types of custom registries** | ✅ `viewTypes[]` / `viewElements[]` / `actions[].type=client` became first-class top-level semantics; contract (`$defs` + `if/then`), IR (`check_registry_refs` referential integrity), Backend B (registry as authoritative, generating the OWL trio + view_registry + client action), Composition (named types into view_mode), reverse (`--registries` restores customElement and writes back the registries), designer (left-panel registry cards + canvas projection) connected end-to-end; legacy `custom: true` syntax compatible verbatim |
 
-## 已知限制（对应规范 §9）
+## Known Limitations (corresponding to specification §9)
 
-- **G2（运行时侧）**：自定义视图类型键（`type`）需在真实 Odoo 模块中 `selection_add` 到 `ir.ui.view.type` 才能被原生识别；生成器已产出架构正确的 `ir.ui.view` + `view_registry` 注册骨架。
-- **G4（环境侧）**：部分视图类型的 RNG 终审依赖完整 Odoo 树（如 `base/rng/form_view.rng`、`dashboard_view.rng`）。本机 checkout 缺失这些文件时优雅降级为 SKIP，并**显式报告被 SKIP 的类型**（不再静默）；配置正确的 `ODOO_RNG_DIR` 即可启用终审。
-- **G4（覆盖侧）**：gantt/cohort/map 未建模；kanban `templates`、qweb 报表未专属化。
-- **G6**：list 的 `editable`/`decoration-*`、graph 的 `type` 等高频项仍下沉 `extra`。
-- 字段是否归属 `model`、xpath 目标是否存在，需 Odoo 运行时（生成器标注 `NEEDS_ODOO_ENV`，不阻塞离线链路）。
+- **G2 (runtime side)**: the custom view type key (`type`) must be `selection_add`ed to `ir.ui.view.type` in a real Odoo module to be natively recognized; the generator already produces a structurally correct `ir.ui.view` + `view_registry` registration skeleton.
+- **G4 (environment side)**: the RNG final review of some view types depends on a complete Odoo tree (e.g. `base/rng/form_view.rng`, `dashboard_view.rng`). When these files are missing from the local checkout, it degrades gracefully to SKIP and **explicitly reports the SKIPped types** (no longer silent); configuring `ODOO_RNG_DIR` correctly enables the final review.
+- **G4 (coverage side)**: gantt/cohort/map are not modeled; kanban `templates` and qweb reports are not specialized.
+- **G6**: high-frequency items such as list `editable`/`decoration-*` and graph `type` still fall through to `extra`.
+- Whether a field belongs to the `model` and whether an xpath target exists require the Odoo runtime (the generator marks `NEEDS_ODOO_ENV`, without blocking the offline pipeline).

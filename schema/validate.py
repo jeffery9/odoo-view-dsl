@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""DSL schema 校验脚本：证明 schema/dsl_schema.yaml（默认）/dsl_schema.json 是自洽的、
-能放行合法样例、并拦截非法 DSL。
+"""DSL schema validation script: proves that schema/dsl_schema.yaml (default) / dsl_schema.json
+is self-consistent, admits valid examples, and rejects invalid DSL.
 
-YAML 与 JSON 两份 schema 字节级等价（由 JSON 程序化转储，round-trip 一致），
-校验逻辑二者通用。脚本默认优先加载 YAML 版（与项目「YAML 主语言」定位一致），
-缺失时回退 JSON 版。
+The YAML and JSON schemas are byte-equivalent (programmatically dumped, round-trip consistent),
+and the validation logic works for both. By default the script loads the YAML version first
+(consistent with the project's "YAML as the primary language" positioning) and falls back to
+the JSON version if it is missing.
 
-用法：
-  python3 schema/validate.py                 # 校验 examples/ 下全部样例 + 反例
-  python3 schema/validate.py <file.yaml>...   # 校验指定文件
-  python3 schema/validate.py --schema schema/dsl_schema.json  # 指定 schema
-依赖：jsonschema（pip install jsonschema）、pyyaml（pip install pyyaml）
+Usage:
+  python3 schema/validate.py                 # validate all examples under examples/ + counter-cases
+  python3 schema/validate.py <file.yaml>...   # validate the specified files
+  python3 schema/validate.py --schema schema/dsl_schema.json  # specify a schema
+Dependencies: jsonschema (pip install jsonschema), pyyaml (pip install pyyaml)
 """
 from __future__ import annotations
 import json
@@ -25,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_DIR = ROOT / "schema"
 EXAMPLES_DIR = ROOT / "examples"
 
-# 默认优先 YAML（主语言），回退 JSON；可用 --schema 显式指定
+# Default to YAML (the primary language), fall back to JSON; use --schema to specify explicitly
 def _resolve_schema(path_arg=None) -> Path:
     if path_arg:
         return Path(path_arg)
@@ -46,7 +47,7 @@ def _load_schema(path: Path):
 
 
 _schema = _load_schema(SCHEMA_PATH)
-# 自洽检查：schema 本身必须是合法 Draft 2020-12 文档
+# Self-consistency check: the schema itself must be a valid Draft 2020-12 document
 Draft202012Validator.check_schema(_schema)
 VALIDATOR = Draft202012Validator(_schema)
 
@@ -66,18 +67,18 @@ def check_example(path: Path) -> bool:
     doc = load(path)
     errs = errors_of(doc)
     if errs:
-        print(f"  [FAIL] {path.name}: {len(errs)} 处结构错误")
+        print(f"  [FAIL] {path.name}: {len(errs)} structural error(s)")
         for e in errs[:8]:
             loc = "/".join(str(p) for p in e.path) or "<root>"
             print(f"        - {loc}: {e.message}")
         return False
-    print(f"  [PASS] {path.name}: 结构合法")
+    print(f"  [PASS] {path.name}: structurally valid")
     return True
 
 
-# ── 反例：必须被 schema 拦截，证明校验非 no-op ──
+# ── Counter-cases: must be rejected by the schema, proving validation is not a no-op ──
 def _slice_case(slice_view: dict) -> dict:
-    """构造含 1 个 primary 基础层 + 1 个切片层的合法骨架，只让切片本身出问题。"""
+    """Build a valid skeleton with one primary base layer + one slice layer, so only the slice itself is faulty."""
     return {"module": "x", "bindings": [{
         "model": "sale.order", "viewType": "form",
         "views": [
@@ -87,113 +88,113 @@ def _slice_case(slice_view: dict) -> dict:
 
 
 COUNTER_CASES = {
-    "缺 module/bindings": {},
-    "field 缺 name": {
+    "missing module/bindings": {},
+    "field missing name": {
         "module": "x", "bindings": [{
             "model": "sale.order", "viewType": "form",
             "views": [{"id": "v", "elements": [{"kind": "field"}]}]}],
     },
-    "未知 kind（拼写漂移 field→fild）": {
+    "unknown kind (spelling drift field→fild)": {
         "module": "x", "bindings": [{
             "model": "sale.order", "viewType": "form",
             "views": [{"id": "v", "elements": [{"kind": "fild", "name": "x"}]}]}],
     },
-    "extension 缺 inherit": {
+    "extension missing inherit": {
         "module": "x", "bindings": [{
             "model": "sale.order", "viewType": "form",
             "views": [{"id": "v", "mode": "extension", "elements": []}]}],
     },
-    "raw 缺 reason": {
+    "raw missing reason": {
         "module": "x", "bindings": [{
             "model": "sale.order", "viewType": "form",
             "views": [{"id": "v", "elements": [{"kind": "raw", "qweb": "<b/>"}]}]}],
     },
-    "dynamicAttr 缺 value": {
+    "dynamicAttr missing value": {
         "module": "x", "bindings": [{
             "model": "sale.order", "viewType": "form",
             "views": [{"id": "v", "elements": [{"kind": "dynamicAttr", "attr": "class"}]}]}],
     },
-    "顶层多余键": {
+    "extra top-level key": {
         "module": "x", "bindings": [], "bogus_key": 1},
-    # ── 切片层契约（§4.1/§6.6）──
-    "切片 xpath 为空": _slice_case({
+    # ── Slice-layer contracts (§4.1/§6.6) ──
+    "slice xpath is empty": _slice_case({
         "id": "s", "mode": "extension", "inherit": "base",
         "patches": [{"xpath": "", "position": "after",
                      "elements": [{"kind": "field", "name": "x"}]}]}),
-    "切片 position=attributes 缺 attrs": _slice_case({
+    "slice position=attributes missing attrs": _slice_case({
         "id": "s", "mode": "extension", "inherit": "base",
         "patches": [{"xpath": "//field[@name='x']", "position": "attributes"}]}),
-    "切片 position=attributes 混用 elements": _slice_case({
+    "slice position=attributes mixes in elements": _slice_case({
         "id": "s", "mode": "extension", "inherit": "base",
         "patches": [{"xpath": "//field[@name='x']", "position": "attributes",
                      "attrs": [{"name": "invisible", "value": "1"}],
                      "elements": [{"kind": "field", "name": "y"}]}]}),
-    "切片 position=after 带 attrs": _slice_case({
+    "slice position=after carries attrs": _slice_case({
         "id": "s", "mode": "extension", "inherit": "base",
         "patches": [{"xpath": "//field[@name='x']", "position": "after",
                      "elements": [{"kind": "field", "name": "y"}],
                      "attrs": [{"name": "invisible", "value": "1"}]}]}),
-    "primary 带 patches": {
+    "primary carries patches": {
         "module": "x", "bindings": [{
             "model": "sale.order", "viewType": "form",
             "views": [{"id": "v", "mode": "primary", "elements": [],
                        "patches": [{"xpath": "//field[@name='x']", "position": "after",
                                     "elements": []}]}]}],
     },
-    "extension 带 elements（会被生成器静默丢弃）": _slice_case({
+    "extension carries elements (silently discarded by the generator)": _slice_case({
         "id": "s", "mode": "extension", "inherit": "base",
         "elements": [{"kind": "field", "name": "x"}]}),
-    # ── 结构条契约（§6.5）：children 必填，否则 arch 里是空壳 <header>/<footer> ──
-    "header 缺 children": {
+    # ── Structure-bar contracts (§6.5): children is required, otherwise arch contains an empty <header>/<footer> ──
+    "header missing children": {
         "module": "x", "bindings": [{
             "model": "sale.order", "viewType": "form",
             "views": [{"id": "v", "elements": [{"kind": "header"}]}]}],
     },
-    "footer 缺 children": {
+    "footer missing children": {
         "module": "x", "bindings": [{
             "model": "sale.order", "viewType": "form",
             "views": [{"id": "v", "elements": [
                 {"kind": "group", "children": []}, {"kind": "footer"}]}]}],
     },
-    # ── div / label：类型约束与 children 递归校验 ──
-    "label colspan 非整数": {
+    # ── div / label: type constraints and recursive children validation ──
+    "label colspan is not an integer": {
         "module": "x", "bindings": [{
             "model": "sale.order", "viewType": "form",
             "views": [{"id": "v", "elements": [{"kind": "label", "colspan": "two"}]}]}],
     },
-    "div.children 内未知 kind": {
+    "unknown kind inside div.children": {
         "module": "x", "bindings": [{
             "model": "sale.order", "viewType": "form",
             "views": [{"id": "v", "elements": [
                 {"kind": "div", "children": [{"kind": "fild", "name": "x"}]}]}]}],
     },
-    # ── 自定义注册表契约（§2.1）：先声明后引用，缺必填字段必须被拦截 ──
-    "customElement 缺 ref": {
+    # ── Custom-registry contracts (§2.1): declare before use, missing required fields must be rejected ──
+    "customElement missing ref": {
         "module": "x", "bindings": [{
             "model": "sale.order", "viewType": "form",
             "views": [{"id": "v", "elements": [{"kind": "customElement"}]}]}],
     },
-    "viewTypes 注册项缺 id": {
-        "module": "x", "viewTypes": [{"name": "看板"}],
+    "viewTypes entry missing id": {
+        "module": "x", "viewTypes": [{"name": "kanban"}],
         "bindings": [{"model": "sale.order", "viewType": "form",
                       "views": [{"id": "v", "elements": []}]}],
     },
-    "viewTypes 注册项 id 非法": {
+    "viewTypes entry has invalid id": {
         "module": "x", "viewTypes": [{"id": "1_bad-type"}],
         "bindings": [{"model": "sale.order", "viewType": "form",
                       "views": [{"id": "v", "elements": []}]}],
     },
-    "viewElements props 项缺 name": {
+    "viewElements props entry missing name": {
         "module": "x", "viewElements": [{"id": "badge", "props": [{"required": True}]}],
         "bindings": [{"model": "sale.order", "viewType": "form",
                       "views": [{"id": "v", "elements": []}]}],
     },
-    "client action 缺 tag": {
+    "client action missing tag": {
         "module": "x", "actions": [{"id": "open_board", "type": "client"}],
         "bindings": [{"model": "sale.order", "viewType": "form",
                       "views": [{"id": "v", "elements": []}]}],
     },
-    "url action 缺 url": {
+    "url action missing url": {
         "module": "x", "actions": [{"id": "docs", "type": "url"}],
         "bindings": [{"model": "sale.order", "viewType": "form",
                       "views": [{"id": "v", "elements": []}]}],
@@ -204,9 +205,9 @@ COUNTER_CASES = {
 def check_counter(name: str, doc: dict) -> bool:
     errs = errors_of(doc)
     if errs:
-        print(f"  [PASS] 反例「{name}」被拦截（{len(errs)} 处）")
+        print(f'  [PASS] Counter-case "{name}" was rejected ({len(errs)} issue(s))')
         return True
-    print(f"  [FAIL] 反例「{name}」未被拦截（schema 形同虚设）")
+    print(f'  [FAIL] Counter-case "{name}" was not rejected (the schema is ineffective)')
     return False
 
 
@@ -224,7 +225,7 @@ def main(argv) -> int:
         files.append(Path(a))
         i += 1
 
-    # 若用户用 --schema 指定了不同文件，重建校验器
+    # If the user specified a different file via --schema, rebuild the validator
     global SCHEMA_PATH, VALIDATOR
     if schema_arg:
         SCHEMA_PATH = _resolve_schema(schema_arg)
@@ -232,23 +233,23 @@ def main(argv) -> int:
         Draft202012Validator.check_schema(_schema)
         VALIDATOR = Draft202012Validator(_schema)
 
-    print(f"◆ 使用 schema：{SCHEMA_PATH.name}")
-    print("◆ schema 自洽性：通过 (Draft 2020-12)")
+    print(f"◆ Using schema: {SCHEMA_PATH.name}")
+    print("◆ Schema self-consistency: passed (Draft 2020-12)")
 
     if files:
         pass
     else:
         files = sorted(EXAMPLES_DIR.glob("*.yaml"))
 
-    print(f"\n◆ 合法样例校验（{len(files)} 个）")
+    print(f"\n◆ Valid-example validation ({len(files)} files)")
     for f in files:
         ok &= check_example(f)
 
-    print("\n◆ 反例拦截（证明 schema 非 no-op）")
+    print("\n◆ Counter-case rejection (proving the schema is not a no-op)")
     for name, doc in COUNTER_CASES.items():
         ok &= check_counter(name, doc)
 
-    print("\n=== 结果：", "全部通过" if ok else "存在失败", "===")
+    print("\n=== Result:", "all passed" if ok else "failures present", "===")
     return 0 if ok else 1
 
 
