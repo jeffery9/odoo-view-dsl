@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""图层 / 切片（Layered inheritance）全链路回归测试（规范 §4.1 / §6.6）。
+"""End-to-end regression tests for layered inheritance (spec §4.1 / §6.6).
 
-覆盖：契约反例、IR 校验（含切片内元素）、生成器分派与不静默降级、
-反向转换 round-trip、层栈排序、定位键唯一性，以及样例端到端 pipeline。
+Covers: contract negative cases, IR validation (including elements inside slices), generator dispatch and no silent degradation,
+reverse-conversion round-trips, layer-stack ordering, locator-key uniqueness, and sample end-to-end pipelines.
 
-运行（项目根目录下）：
+Run (from the project root):
     python3 tests/test_layers.py
 """
 from __future__ import annotations
@@ -72,89 +72,89 @@ def _all_codes(binding):
     return {i.code for i in dsl_validate.validate_binding(binding)}
 
 
-# ── 1) 切片内元素不是校验盲区 ──
+# ── 1) Elements inside slices are not a validation blind spot ──
 def test_slice_elements_are_first_class():
     cases = [
-        ("未知 kind", [{"kind": "fild", "name": "y"}], "form", "ELEMENT_UNKNOWN_KIND"),
-        ("类型作用域", [{"kind": "notebook", "pages": []}], "search", "ELEMENT_SCOPE_VIOLATION"),
-        ("raw 缺 reason", [{"kind": "raw", "qweb": "<b/>"}], "form", "RAW_MISSING_REASON"),
+        ("unknown kind", [{"kind": "fild", "name": "y"}], "form", "ELEMENT_UNKNOWN_KIND"),
+        ("type scope", [{"kind": "notebook", "pages": []}], "search", "ELEMENT_SCOPE_VIOLATION"),
+        ("raw missing reason", [{"kind": "raw", "qweb": "<b/>"}], "form", "RAW_MISSING_REASON"),
     ]
     for name, elements, vtype, expected in cases:
         b = _binding([_primary(), _slice(patches=[_patch(elements=elements)])], vtype=vtype)
         if expected not in _err_codes(b):
-            _fail("切片内元素校验", f"{name} 未报 {expected}；实际 {sorted(_err_codes(b))}")
-    _ok("切片 patches[].elements 与主视图 elements 同标准校验（未知 kind / 作用域 / raw）")
+            _fail("slice element validation", f"{name} did not report {expected}; actual {sorted(_err_codes(b))}")
+    _ok("slice patches[].elements are validated to the same standard as main-view elements (unknown kind / scope / raw)")
 
 
-# ── 2) patch 的 position / 载荷 / 定位键 ──
+# ── 2) patch position / payload / locator key ──
 def test_patch_semantics():
     f = {"kind": "field", "name": "y"}
     cases = [
-        ("attributes 缺 attrs", _patch(position="attributes"), "PATCH_ATTRIBUTES_EMPTY"),
-        ("attributes 混 elements", _patch(position="attributes",
+        ("attributes missing attrs", _patch(position="attributes"), "PATCH_ATTRIBUTES_EMPTY"),
+        ("attributes mixed with elements", _patch(position="attributes",
                                           attrs=[{"name": "invisible", "value": "1"}],
                                           elements=[f]), "PATCH_ELEMENTS_ON_ATTRIBUTES"),
-        ("after 带 attrs", _patch(position="after", elements=[f],
+        ("after with attrs", _patch(position="after", elements=[f],
                                    attrs=[{"name": "invisible"}]), "PATCH_ATTRS_ON_NON_ATTRIBUTES"),
-        ("xpath 为空", _patch(xpath="", elements=[f]), "PATCH_XPATH_EMPTY"),
-        ("position 非法", _patch(position="bogus", elements=[f]), "PATCH_POSITION_INVALID"),
-        ("@string 定位", _patch(xpath="//group[@string='主要信息']", elements=[f]),
+        ("empty xpath", _patch(xpath="", elements=[f]), "PATCH_XPATH_EMPTY"),
+        ("invalid position", _patch(position="bogus", elements=[f]), "PATCH_POSITION_INVALID"),
+        ("@string locator", _patch(xpath="//group[@string='Main Information']", elements=[f]),
          "PATCH_XPATH_UNSTABLE"),
-        ("@for 定位", _patch(xpath="//label[@for='note']", elements=[f]),
+        ("@for locator", _patch(xpath="//label[@for='note']", elements=[f]),
          "PATCH_XPATH_UNSTABLE"),
     ]
     for name, patch, expected in cases:
         b = _binding([_primary(), _slice(patches=[patch])])
         if expected not in _err_codes(b):
-            _fail("patch 语义", f"{name} 未报 {expected}；实际 {sorted(_err_codes(b))}")
-    # 合法的 @name 定位不应误报
+            _fail("patch semantics", f"{name} did not report {expected}; actual {sorted(_err_codes(b))}")
+    # a valid @name locator must not trigger a false positive
     ok_binding = _binding([_primary(), _slice(patches=[
         _patch(elements=[f]),
         _patch(xpath="//field[@name='x']", position="attributes",
                 attrs=[{"name": "invisible", "value": "1"}]),
     ])])
     if "PATCH_XPATH_UNSTABLE" in _err_codes(ok_binding) or "PATCH_POSITION_INVALID" in _err_codes(ok_binding):
-        _fail("patch 语义", "合法 @name 定位被误报")
-    _ok("patch position/载荷互斥 + @name 唯一定位键（禁 @string/@for）")
+        _fail("patch semantics", "valid @name locator triggered a false positive")
+    _ok("patch position/payload exclusivity + @name as unique locator key (@string/@for forbidden)")
 
 
-# ── 3) mode 互斥与 inherit 链 ──
+# ── 3) mode exclusivity and inherit chain ──
 def test_mode_and_inherit_chain():
     f = {"kind": "field", "name": "y"}
     cases = [
-        ("primary 带 patches", _binding([_primary(patches=[_patch()])]), "PATCH_ON_PRIMARY"),
-        ("primary 带 inherit", _binding([_primary(inherit="base")]), "PRIMARY_HAS_INHERIT"),
-        ("extension 带 elements", _binding([_primary(), _slice(elements=[f])]),
+        ("primary with patches", _binding([_primary(patches=[_patch()])]), "PATCH_ON_PRIMARY"),
+        ("primary with inherit", _binding([_primary(inherit="base")]), "PRIMARY_HAS_INHERIT"),
+        ("extension with elements", _binding([_primary(), _slice(elements=[f])]),
          "EXTENSION_HAS_ELEMENTS"),
-        ("inherit 目标不存在", _binding([_primary(), _slice(inherit="nope")]),
+        ("inherit target missing", _binding([_primary(), _slice(inherit="nope")]),
          "INHERIT_TARGET_MISSING"),
-        ("无 primary", _binding([_slice(inherit="nope")]), "NO_PRIMARY"),
+        ("no primary", _binding([_slice(inherit="nope")]), "NO_PRIMARY"),
     ]
     for name, b, expected in cases:
         if expected not in _err_codes(b):
-            _fail("层栈", f"{name} 未报 {expected}；实际 {sorted(_err_codes(b))}")
+            _fail("layer stack", f"{name} did not report {expected}; actual {sorted(_err_codes(b))}")
 
-    # 成环
+    # cycle
     cyc = _binding([_primary(), _slice("a", inherit="b"), _slice("b", inherit="a")])
     if "INHERIT_CYCLE" not in _err_codes(cyc):
-        _fail("层栈", "inherit 成环未报 INHERIT_CYCLE")
-    # 前向引用（层序不单调）
+        _fail("layer stack", "inherit cycle did not report INHERIT_CYCLE")
+    # forward reference (layer order not monotonic)
     fwd = _binding([_primary(), _slice("a", inherit="b"), _slice("b", inherit="a")])
     if "INHERIT_FORWARD_REF" not in _all_codes(fwd):
-        _fail("层栈", "inherit 前向引用未报 INHERIT_FORWARD_REF")
+        _fail("layer stack", "inherit forward reference did not report INHERIT_FORWARD_REF")
 
-    # 外部基视图：无 primary 的纯继承模块合法（info，不是 error）
+    # external base view: a pure-inheritance module with no primary is valid (info, not error)
     ext = _binding([_slice("ext", inherit="sale.view_order_form",
                            patches=[_patch(position="attributes",
                                            attrs=[{"name": "invisible", "value": "1"}])])])
     if "NO_PRIMARY" in _err_codes(ext) or "INHERIT_TARGET_MISSING" in _err_codes(ext):
-        _fail("层栈", f"外部基视图切片被误判：{sorted(_err_codes(ext))}")
+        _fail("layer stack", f"external base view slice misjudged: {sorted(_err_codes(ext))}")
     if "EXTERNAL_BASE_VIEW" not in _all_codes(ext):
-        _fail("层栈", "外部基视图未标注 EXTERNAL_BASE_VIEW")
-    _ok("mode 互斥、inherit 收敛/无环/层序、外部基视图纯继承模块")
+        _fail("layer stack", "external base view not marked EXTERNAL_BASE_VIEW")
+    _ok("mode exclusivity, inherit convergence/acyclicity/layer order, external base view pure-inheritance modules")
 
 
-# ── 4) 生成器：按 position 分派 + 不静默降级 ──
+# ── 4) Generator: dispatch by position + no silent degradation ──
 def test_generator_dispatch_and_fail_loud():
     b = _binding([_primary(), _slice(patches=[
         _patch(xpath="//field[@name='x']", position="attributes",
@@ -166,28 +166,28 @@ def test_generator_dispatch_and_fail_loud():
     root = etree.fromstring(recs[1]["arch"])
     xps = root.findall("xpath")
     if len(xps) != 2:
-        _fail("生成器分派", f"期望 2 个 xpath，实际 {len(xps)}")
+        _fail("generator dispatch", f"expected 2 xpaths, actual {len(xps)}")
     if xps[0].find("attribute") is None or len(xps[0]) != 1:
-        _fail("生成器分派", "position=attributes 应只输出 <attribute>")
+        _fail("generator dispatch", "position=attributes should only output <attribute>")
     if xps[1].find("field") is None or xps[1].find("attribute") is not None:
-        _fail("生成器分派", "position=after 应只输出注入元素")
+        _fail("generator dispatch", "position=after should only output injected elements")
 
     ext = _binding([_slice("ext", inherit="sale.view_order_form",
                            patches=[_patch(position="attributes",
                                            attrs=[{"name": "invisible", "value": "1"}])])])
     recs = backend_a.binding_view_records(ext, module="t")
     if recs[0]["inherit"] != "sale.view_order_form":
-        _fail("外部基视图", f"inherit 未保留字面 xml_id: {recs[0]['inherit']}")
+        _fail("external base view", f"inherit did not preserve the literal xml_id: {recs[0]['inherit']}")
     xml = backend_a.render_data_xml(recs)
     if 'name="inherit_id" ref="sale.view_order_form"' not in xml:
-        _fail("外部基视图", "data XML 缺少 inherit_id ref")
+        _fail("external base view", "data XML is missing inherit_id ref")
 
     bad = [
-        ("primary 带 patches", _binding([_primary(patches=[_patch()])])),
-        ("extension 带 elements", _binding([_primary(), _slice(elements=[{"kind": "field", "name": "x"}])])),
-        ("悬空 inherit", _binding([_primary(), _slice(inherit="nope")])),
-        ("缺 inherit", _binding([_primary(), _slice(inherit=None)])),
-        ("非法 position", _binding([_primary(), _slice(patches=[_patch(position="bogus")])])),
+        ("primary with patches", _binding([_primary(patches=[_patch()])])),
+        ("extension with elements", _binding([_primary(), _slice(elements=[{"kind": "field", "name": "x"}])])),
+        ("dangling inherit", _binding([_primary(), _slice(inherit="nope")])),
+        ("missing inherit", _binding([_primary(), _slice(inherit=None)])),
+        ("invalid position", _binding([_primary(), _slice(patches=[_patch(position="bogus")])])),
     ]
     for name, bb in bad:
         try:
@@ -195,11 +195,11 @@ def test_generator_dispatch_and_fail_loud():
         except ValueError:
             pass
         else:
-            _fail("生成器不静默降级", f"{name} 未抛 ValueError")
-    _ok("生成器按 position 分派、外部 inherit 输出正确、非法层组合直接报错")
+            _fail("generator no silent degradation", f"{name} did not raise ValueError")
+    _ok("generator dispatches by position, external inherit output correct, invalid layer combinations raise immediately")
 
 
-# ── 5) 反向转换：attribute / 跨模块继承 / 层栈排序 / 定位告警 ──
+# ── 5) Reverse conversion: attribute / cross-module inheritance / layer-stack ordering / locator warnings ──
 def test_to_dsl_round_trip():
     xml = """<odoo>
   <record id="my.view_ext" model="ir.ui.view">
@@ -219,14 +219,14 @@ def test_to_dsl_round_trip():
     spec, warns = arch_to_spec(xml, module="t", model="sale.order", view_type="form")
     v = spec["bindings"][0]["views"][0]
     if v["inherit"] != "sale.view_order_form" or v["mode"] != "extension":
-        _fail("反向转换", f"跨模块继承未保留为外部基视图切片: {v}")
+        _fail("reverse conversion", f"cross-module inheritance not preserved as external base view slice: {v}")
     if "elements" in v:
-        _fail("反向转换", "跨模块继承不应降级为 extension.elements")
+        _fail("reverse conversion", "cross-module inheritance must not degrade to extension.elements")
     p0, p1 = v["patches"]
     if p0["position"] != "attributes" or p0["attrs"] != [{"name": "invisible", "value": "1"}]:
-        _fail("反向转换", f"<attribute> 未反转为 attrs: {p0}")
+        _fail("reverse conversion", f"<attribute> not reversed to attrs: {p0}")
     if p1.get("elements") != [{"kind": "field", "name": "client_order_ref"}]:
-        _fail("反向转换", f"after patch 元素反转错误: {p1}")
+        _fail("reverse conversion", f"after patch elements reversed incorrectly: {p1}")
 
     ordered = """<odoo>
   <record id="ext" model="ir.ui.view">
@@ -245,7 +245,7 @@ def test_to_dsl_round_trip():
     spec2, _ = arch_to_spec(ordered, module="t")
     views = spec2["bindings"][0]["views"]
     if views[0]["mode"] != "primary" or views[1]["mode"] != "extension":
-        _fail("反向转换", f"层 0 未规范化为 primary: {[x['mode'] for x in views]}")
+        _fail("reverse conversion", f"layer 0 not normalized to primary: {[x['mode'] for x in views]}")
 
     unstable = """<odoo>
   <record id="ext" model="ir.ui.view">
@@ -258,189 +258,189 @@ def test_to_dsl_round_trip():
 </odoo>"""
     spec3, w3 = arch_to_spec(unstable, module="t", view_type="form")
     if not any("@string" in w for w in w3):
-        _fail("反向转换", "存量 @string xpath 未告警")
+        _fail("reverse conversion", "legacy @string xpath did not trigger a warning")
     if spec3["bindings"][0]["views"][0]["patches"][0]["xpath"] != "//page[@string='Notes']":
-        _fail("反向转换", "告警不应篡改原始 xpath（不丢信息）")
-    _ok("反向转换：<attribute>→attrs、跨模块 inherit 保留、层栈排序、不稳定定位告警")
+        _fail("reverse conversion", "warnings must not alter the original xpath (no information loss)")
+    _ok("reverse conversion: <attribute>→attrs, cross-module inherit preserved, layer-stack ordering, unstable-locator warnings")
 
 
-# ── 5b) header/footer 结构条：契约、IR 校验、正向生成、反向往返 ──
+# ── 5b) header/footer structural bars: contract, IR validation, forward generation, reverse round-trip ──
 def test_header_footer_structures():
     schema = yaml.safe_load((ROOT / "schema" / "dsl_schema.yaml").read_text(encoding="utf-8"))
     validator = Draft202012Validator(schema)
     header = {"kind": "header", "class": "o_statusbar_buttons", "children": [
-        {"kind": "button", "name": "action_confirm", "string": "确认", "type": "object"},
+        {"kind": "button", "name": "action_confirm", "string": "Confirm", "type": "object"},
         {"kind": "field", "name": "state", "widget": "statusbar"},
     ]}
     group = {"kind": "group", "children": [{"kind": "field", "name": "partner_id"}]}
     footer = {"kind": "footer", "children": [
-        {"kind": "button", "name": "action_cancel", "string": "取消", "type": "object"},
+        {"kind": "button", "name": "action_cancel", "string": "Cancel", "type": "object"},
     ]}
 
     good = {"module": "hf", "bindings": [_binding([_primary(elements=[header, group, footer])])]}
     schema_errs = [e.message for e in validator.iter_errors(good)]
     if schema_errs:
-        _fail("结构条契约", f"合法 DSL 未通过 schema: {schema_errs[:2]}")
+        _fail("structural bar contract", f"valid DSL did not pass schema: {schema_errs[:2]}")
     b = good["bindings"][0]
     if _err_codes(b):
-        _fail("结构条契约", f"合法 DSL 被 IR 校验器拒绝: {sorted(_err_codes(b))}")
+        _fail("structural bar contract", f"valid DSL rejected by IR validator: {sorted(_err_codes(b))}")
 
     arch = backend_a.binding_view_records(b, module="hf")[0]["arch"]
     root = etree.fromstring(arch)
     if [c.tag for c in root] != ["header", "group", "footer"]:
-        _fail("结构条生成", f"arch 子节点顺序错误: {[c.tag for c in root]}")
+        _fail("structural bar generation", f"arch child order incorrect: {[c.tag for c in root]}")
     if root.find("header").get("class") != "o_statusbar_buttons":
-        _fail("结构条生成", "header.class 未透传")
+        _fail("structural bar generation", "header.class not passed through")
     if root.find("header/button") is None or root.find("footer/button") is None:
-        _fail("结构条生成", "header/footer 的子元素未生成")
+        _fail("structural bar generation", "header/footer child elements not generated")
 
-    # 反向保留结构 → 再正向，arch 逐字一致
+    # preserve structure on reverse → then forward again; arch is byte-for-byte identical
     back, _ = arch_to_spec(arch, module="hf", model="sale.order", view_type="form")
     els = back["bindings"][0]["views"][0]["elements"]
     if [e["kind"] for e in els] != ["header", "group", "footer"]:
-        _fail("结构条反向", f"header/footer 被穿透或降级: {[e['kind'] for e in els]}")
+        _fail("structural bar reverse", f"header/footer hoisted through or degraded: {[e['kind'] for e in els]}")
     if els[0]["class"] != "o_statusbar_buttons" or els[0]["children"][0]["kind"] != "button":
-        _fail("结构条反向", "header 属性/子节点丢失")
+        _fail("structural bar reverse", "header attributes/children lost")
     if backend_a.binding_view_records(back["bindings"][0], module="hf")[0]["arch"] != arch:
-        _fail("结构条往返", "再生成的 arch 与原始 arch 不一致")
+        _fail("structural bar round-trip", "regenerated arch differs from original arch")
 
-    # 结构违规：位置 / 重复 / 嵌套 / 作用域
+    # structural violations: position / duplication / nesting / scope
     bad = [
-        ("header 不在首位", [group, header, footer], "form"),
-        ("footer 不在末尾", [header, footer, group], "form"),
-        ("重复 header", [header, dict(header), group, footer], "form"),
-        ("嵌套 footer", [header, {"kind": "group", "children": [footer]}, footer], "form"),
-        ("footer 用于 list", [header, group, footer], "list"),
+        ("header not first", [group, header, footer], "form"),
+        ("footer not last", [header, footer, group], "form"),
+        ("duplicate header", [header, dict(header), group, footer], "form"),
+        ("nested footer", [header, {"kind": "group", "children": [footer]}, footer], "form"),
+        ("footer on list", [header, group, footer], "list"),
     ]
     for name, elements, vtype in bad:
         codes = _err_codes(_binding([_primary(elements=elements)], vtype=vtype))
-        expected = "ELEMENT_SCOPE_VIOLATION" if name.endswith("用于 list") else "ELEMENT_STRUCTURE"
+        expected = "ELEMENT_SCOPE_VIOLATION" if name.endswith("on list") else "ELEMENT_STRUCTURE"
         if expected not in codes:
-            _fail("结构条校验", f"{name} 未报 {expected}；实际 {sorted(codes)}")
+            _fail("structural bar validation", f"{name} did not report {expected}; actual {sorted(codes)}")
 
-    # 契约反例：结构条缺 children 必须被 schema 拦截
+    # contract negative case: a structural bar missing children must be rejected by the schema
     no_children = {"module": "hf", "bindings": [_binding([_primary(elements=[{"kind": "header"}])])]}
     if not list(validator.iter_errors(no_children)):
-        _fail("结构条契约", "header 缺 children 未被 schema 拦截")
-    _ok("header/footer：契约、作用域/位置校验、正向生成、反→正逐字往返")
+        _fail("structural bar contract", "header missing children was not rejected by the schema")
+    _ok("header/footer: contract, scope/position validation, forward generation, reverse→forward byte-for-byte round-trip")
 
 
-# ── 5c) div / label：一等元素、属性无损、sheet 仍穿透 ──
+# ── 5c) div / label: first-class elements, lossless attributes, sheet still hoists through ──
 def test_div_label_elements():
     schema = yaml.safe_load((ROOT / "schema" / "dsl_schema.yaml").read_text(encoding="utf-8"))
     validator = Draft202012Validator(schema)
-    label = {"kind": "label", "for": "partner_id", "string": "客户", "class": "o_form_label",
+    label = {"kind": "label", "for": "partner_id", "string": "Customer", "class": "o_form_label",
              "colspan": 2, "invisible": "0", "nolabel": False, "extra": {"data-x": "y"}}
     div = {"kind": "div", "class": "oe_title", "groups": "base.group_user",
            "children": [label, {"kind": "field", "name": "partner_id"}]}
     good = {"module": "dl", "bindings": [_binding([_primary(elements=[div])])]}
     if [e.message for e in validator.iter_errors(good)]:
-        _fail("div/label 契约", "合法 DSL 未通过 schema")
+        _fail("div/label contract", "valid DSL did not pass schema")
     if _err_codes(good["bindings"][0]):
-        _fail("div/label 契约", f"合法 DSL 被 IR 拒绝: {sorted(_err_codes(good['bindings'][0]))}")
+        _fail("div/label contract", f"valid DSL rejected by IR: {sorted(_err_codes(good['bindings'][0]))}")
 
     arch = backend_a.binding_view_records(good["bindings"][0], module="dl")[0]["arch"]
     root = etree.fromstring(arch)
     d = root.find("div")
     if d is None or d.get("class") != "oe_title" or d.get("groups") != "base.group_user":
-        _fail("div 生成", "div 结构或属性丢失")
+        _fail("div generation", "div structure or attributes lost")
     lab = d.find("label")
     if lab is None or lab.get("for") != "partner_id" or lab.get("colspan") != "2" \
             or lab.get("nolabel") != "0" or lab.get("data-x") != "y":
-        _fail("label 生成", f"label 属性未完整透传: {dict(lab.attrib) if lab is not None else None}")
+        _fail("label generation", f"label attributes not fully passed through: {dict(lab.attrib) if lab is not None else None}")
     if d.find("field") is None:
-        _fail("div 生成", "div.children 未递归生成")
+        _fail("div generation", "div.children not generated recursively")
 
-    # 反向：属性类型回转（colspan→int、nolabel→bool），再正向逐字一致
+    # reverse: attribute type round-trip (colspan→int, nolabel→bool), then forward again byte-for-byte identical
     back, _ = arch_to_spec(arch, module="dl", model="sale.order", view_type="form")
     els = back["bindings"][0]["views"][0]["elements"]
     if els[0]["kind"] != "div" or els[0]["children"][0]["kind"] != "label":
-        _fail("div/label 反向", "div/label 被穿透或降级")
+        _fail("div/label reverse", "div/label hoisted through or degraded")
     rev_label = els[0]["children"][0]
     if rev_label["colspan"] != 2 or rev_label["nolabel"] is not False:
-        _fail("div/label 反向", "colspan/nolabel 未回转为 integer/boolean")
+        _fail("div/label reverse", "colspan/nolabel not converted back to integer/boolean")
     if [e.message for e in validator.iter_errors(back)]:
-        _fail("div/label 反向", "反向产物未通过 schema（属性类型漂移）")
+        _fail("div/label reverse", "reversed output did not pass schema (attribute type drift)")
     if backend_a.binding_view_records(back["bindings"][0], module="dl")[0]["arch"] != arch:
-        _fail("div/label 往返", "再生成的 arch 与原始 arch 不一致")
+        _fail("div/label round-trip", "regenerated arch differs from original arch")
 
-    # sheet 仍是唯一的纯布局穿透容器
+    # sheet remains the only pure-layout pass-through container
     sheet_spec, _ = arch_to_spec(
         "<form><sheet><group><field name='x'/></group></sheet></form>",
         module="dl", model="sale.order", view_type="form")
     if [e["kind"] for e in sheet_spec["bindings"][0]["views"][0]["elements"]] != ["group"]:
-        _fail("sheet 穿透", "sheet 不再穿透，或 div 被误当成穿透容器")
-    # div.children 递归走元素级校验（不是校验盲区）
+        _fail("sheet pass-through", "sheet no longer passes through, or div mistakenly treated as a pass-through container")
+    # div.children recursively go through element-level validation (not a validation blind spot)
     bad = _binding([_primary(elements=[{"kind": "div", "children": [{"kind": "fild"}]}])])
     if "ELEMENT_UNKNOWN_KIND" not in _err_codes(bad):
-        _fail("div 校验", "div.children 内的未知 kind 未被拦下")
-    _ok("div/label：契约、属性透传+类型回转、正→反→正逐字往返、sheet 仍穿透、children 递归校验")
+        _fail("div validation", "unknown kind inside div.children was not rejected")
+    _ok("div/label: contract, attribute pass-through + type round-trip, forward→reverse→forward byte-for-byte round-trip, sheet still passes through, recursive children validation")
 
 
-# ── 6) 契约与样例端到端 ──
+# ── 6) Contract and sample end-to-end ──
 def test_schema_and_pipeline():
     sy = yaml.safe_load((ROOT / "schema" / "dsl_schema.yaml").read_text(encoding="utf-8"))
     sj = json.loads((ROOT / "schema" / "dsl_schema.json").read_text(encoding="utf-8"))
     if sy != sj:
-        _fail("契约", "YAML / JSON 两份 schema 不等价")
+        _fail("contract", "YAML / JSON schemas are not equivalent")
     Draft202012Validator.check_schema(sy)
     validator = Draft202012Validator(sy)
     for f in sorted((ROOT / "examples").glob("*.yaml")):
         doc = yaml.safe_load(f.read_text(encoding="utf-8"))
         errs = [e.message for e in validator.iter_errors(doc)]
         if errs:
-            _fail("契约", f"{f.name} 未通过 schema: {errs[:2]}")
+            _fail("contract", f"{f.name} did not pass schema: {errs[:2]}")
 
-    # 样例中所有 patch xpath 只以 @name 定位
+    # all patch xpaths in the examples use only @name locators
     layers = yaml.safe_load((ROOT / "examples" / "sale_order_layers.yaml").read_text(encoding="utf-8"))
     for bnd in layers["bindings"]:
         for v in bnd["views"]:
             for p in v.get("patches", []):
                 if re.search(r"@\s*(?:string|for)\b", p["xpath"], re.I):
-                    _fail("定位铁律", f"样例含不稳定定位: {p['xpath']}")
+                    _fail("locator rule", f"example contains unstable locator: {p['xpath']}")
 
     with tempfile.TemporaryDirectory() as tmp:
         with contextlib.redirect_stdout(io.StringIO()):
             errors = pipeline.run(str(ROOT / "examples" / "sale_order_layers.yaml"), tmp)
         if errors:
-            _fail("pipeline", f"层栈样例生成返回 {errors} 个 error")
+            _fail("pipeline", f"layer-stack sample generation returned {errors} errors")
         out = (Path(tmp) / layers["module"] / "views" / "dsl_generated.xml").read_text(encoding="utf-8")
         for needle in ('ref="sale.view_sale_order_search"',
                        '<attribute name="invisible">1</attribute>',
                        'name="client_order_ref"',
                        '<header', '<footer', '<div', 'nolabel="1"'):
             if needle not in out:
-                _fail("pipeline", f"产物缺少 {needle}")
+                _fail("pipeline", f"output missing {needle}")
 
-        # 正向产物（带 XML 声明）→ 反向转换 → 再正向：闭环不得断裂
+        # forward output (with XML declaration) → reverse conversion → forward again: the loop must not break
         back, _ = arch_to_spec(out, module="rt_demo")
         rev = {b["viewType"]: b for b in back["bindings"]}
         form_views = rev["form"]["views"]
         if [v["mode"] for v in form_views] != ["primary", "extension", "extension"]:
-            _fail("round-trip", f"三层链反转异常: {[v['mode'] for v in form_views]}")
+            _fail("round-trip", f"three-layer chain reversed abnormally: {[v['mode'] for v in form_views]}")
         base_els = form_views[0]["elements"]
         if base_els[0]["kind"] != "header" or base_els[-1]["kind"] != "footer":
-            _fail("round-trip", "header/footer 结构在正→反过程中丢失或错位")
+            _fail("round-trip", "header/footer structure lost or misplaced during forward→reverse")
         if base_els[0]["children"][0]["kind"] != "button":
-            _fail("round-trip", "header 子节点丢失")
+            _fail("round-trip", "header children lost")
         if base_els[1]["kind"] != "div" or base_els[1]["children"][0]["kind"] != "label":
-            _fail("round-trip", "div/label 结构在正→反过程中丢失")
+            _fail("round-trip", "div/label structure lost during forward→reverse")
         if base_els[1]["children"][0].get("colspan") != 2:
-            _fail("round-trip", "label.colspan 未回转为 integer")
+            _fail("round-trip", "label.colspan not converted back to integer")
         if form_views[1]["patches"][0].get("attrs") != [{"name": "invisible", "value": "1"}]:
-            _fail("round-trip", "<attribute> 未反转回 attrs")
+            _fail("round-trip", "<attribute> not reversed back to attrs")
         if rev["search"]["views"][0]["inherit"] != "sale.view_sale_order_search":
-            _fail("round-trip", "外部基视图 inherit 未保留")
+            _fail("round-trip", "external base view inherit not preserved")
         rt_path = Path(tmp) / "roundtrip.yaml"
         rt_path.write_text(yaml.safe_dump(back, sort_keys=False, allow_unicode=True), encoding="utf-8")
         with contextlib.redirect_stdout(io.StringIO()):
             if pipeline.run(str(rt_path), tmp):
-                _fail("round-trip", "反向产物再正向生成返回 error")
-    _ok("两份 schema 等价、全部样例合法、层栈样例端到端生成 0 error、正→反→正闭环成立")
+                _fail("round-trip", "forward generation from reversed output returned errors")
+    _ok("two schemas equivalent, all examples valid, layer-stack sample generates end-to-end with 0 errors, forward→reverse→forward loop holds")
 
 
 def main() -> int:
-    print("=== 图层 / 切片（Layered inheritance）回归测试 ===")
+    print("=== Layered inheritance regression tests ===")
     test_slice_elements_are_first_class()
     test_patch_semantics()
     test_mode_and_inherit_chain()
@@ -449,7 +449,7 @@ def main() -> int:
     test_header_footer_structures()
     test_div_label_elements()
     test_schema_and_pipeline()
-    print("=== 全部通过 ===")
+    print("=== All passed ===")
     return 0
 
 

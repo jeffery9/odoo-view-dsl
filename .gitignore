@@ -1,4 +1,4 @@
-# 编辑器临时文件
+# Editor temporary files
 *.swp
 .swp
 *~
@@ -8,5 +8,5 @@
 # Python
 __pycache__/
 *.pyc
-# 生成产物（pipeline 输出）
+# Generated artifacts (pipeline output)
 outputs/

@@ -1,31 +1,31 @@
 /* =========================================================================
- * Odoo View DSL · Designer — 画布仿真样式
- * 近似 Odoo 社区（Community）浅色主题的表单 / 列表 / 搜索视图外观。
- * 仅用于设计器画布预览，不影响 DSL 产物与生成器。
- * 类名对齐 Odoo Web：o_form_view / o_form_sheet / o_group / o_field_widget /
- * o_notebook / o_form_statusbar 等。
+ * Odoo View DSL · Designer — canvas simulation styles
+ * Approximates the form / list / search view appearance of the Odoo Community light theme.
+ * Used only for the Designer canvas preview; it does not affect the DSL output or the generator.
+ * Class names follow Odoo Web: o_form_view / o_form_sheet / o_group / o_field_widget /
+ * o_notebook / o_form_statusbar, etc.
  * ========================================================================= */
 
-/* ── modern-web-guidance：浏览器 UI 主题与可达性 ───────────────────────────
- * 设计器为浅色主题原型：显式声明 color-scheme，使原生控件（下拉箭头、复选框、
- * 滚动条）与页面配色一致；品牌化滚动条与 accent-color；统一键盘焦点环；
- * 交互命中区 ≥ 24px（见 .o_ctx_toolbar button）。
+/* ── modern-web-guidance: browser UI theme and accessibility ───────────────
+ * The Designer is a light-theme prototype: color-scheme is declared explicitly so native controls (dropdown arrows, checkboxes,
+ * scrollbars) match the page palette; branded scrollbar and accent-color; a unified keyboard focus ring;
+ * interaction targets ≥ 24px (see .o_ctx_toolbar button).
  * -------------------------------------------------------------------------- */
 html, :root { color-scheme: light; }
-/* 品牌化滚动条 + 预留轨道宽度，避免内容加载时布局抖动（scrollbar-gutter: stable） */
+/* Branded scrollbar + reserved track width to avoid layout shift while content loads (scrollbar-gutter: stable) */
 html {
   scrollbar-color: #cbd5e1 #f1f5f9;   /* thumb / track */
   scrollbar-width: thin;
   scrollbar-gutter: stable;
 }
-/* 统一键盘焦点环：所有可聚焦元素一致可见 */
+/* Unified keyboard focus ring: consistently visible on every focusable element */
 :where(a, button, input, select, textarea, [tabindex]):focus-visible {
   outline: 2px solid #159b80;
   outline-offset: 2px;
 }
-/* 原生控件品牌色（复选框 / 单选 / range / progress） */
+/* Branded colors for native controls (checkbox / radio / range / progress) */
 :where(input, select, textarea) { accent-color: #21b799; font: inherit; }
-/* 自定义滚动容器沿用同款品牌滚动条 */
+/* Custom scroll containers use the same branded scrollbar */
 .o_form_sheet_bg, .o_form_view { scrollbar-color: #cbd5e1 #f1f5f9; scrollbar-width: thin; }
 
 .o_form_view {
@@ -54,10 +54,10 @@ html {
 .o_form_sheet_body > .o_alert,
 .o_form_sheet_body > .o_notebook { margin-bottom: 12px; }
 
-/* 空状态 */
+/* Empty state */
 .o_empty { color: #888; padding: 40px; text-align: center; font-style: italic; }
 
-/* ── 状态栏（header）── */
+/* ── Status bar (header) ── */
 .o_form_statusbar {
   display: flex;
   align-items: center;
@@ -72,7 +72,7 @@ html {
 .o_statusbar_buttons { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .o_statusbar_status { display: flex; align-items: center; margin-left: auto; padding-left: 12px; }
 
-/* 状态 pills（chevron 箭头状） */
+/* Status pills (chevron-shaped) */
 .o_statusbar_item {
   position: relative;
   padding: 4px 14px 4px 20px;
@@ -96,7 +96,7 @@ html {
 .o_statusbar_item.active::before { border-right-color: #21b799; }
 .o_statusbar_item.active::after { border-left-color: #21b799; }
 
-/* ── 按钮（对齐 Odoo .btn）── */
+/* ── Buttons (aligned with Odoo .btn) ── */
 .btn {
   display: inline-flex; align-items: center; gap: 4px;
   padding: 4px 12px; border: 1px solid #ced4da; border-radius: 3px;
@@ -108,7 +108,7 @@ html {
 .btn-danger { background: #dc3545; border-color: #c82333; color: #fff; }
 .btn.o_inline_btn { margin: 2px 0; }
 
-/* ── 分组（group）── */
+/* ── Groups ── */
 .o_group.o_inner_group {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -124,7 +124,7 @@ html {
   margin: 6px 0 4px; border-bottom: 1px solid #e0e0e0; padding-bottom: 2px;
 }
 
-/* ── 字段控件（field widget）── */
+/* ── Field controls (field widget) ── */
 .o_field_widget { display: flex; flex-direction: column; position: relative; cursor: pointer; }
 .o_form_label { font-size: 12px; color: #666; margin-bottom: 2px; }
 .o_form_label .o_required { color: #d9534f; }
@@ -145,14 +145,14 @@ select.o_input { appearance: none; -webkit-appearance: none; background-image: l
 
 .o_field_widget.o_invisible_modifier { display: none !important; }
 
-/* many2one 放大镜 */
+/* many2one magnifier */
 .o_field_many2one .o_ctl::after,
 .o_field_widget.o_field_many2one .o_ctl::after {
   content: "🔍"; position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
   opacity: .5; pointer-events: none; font-size: 12px;
 }
 
-/* many2many 标签 */
+/* many2many tags */
 .o_field_many2manytags {
   display: flex; flex-wrap: wrap; gap: 4px; align-items: center;
   min-height: 30px; border: 1px solid #ced4da; border-radius: 3px; padding: 3px 6px; background: #fff;
@@ -168,28 +168,28 @@ select.o_input { appearance: none; -webkit-appearance: none; background-image: l
 .o_radio_group { display: flex; flex-wrap: wrap; gap: 12px; }
 .o_radio { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
 
-/* 日期选择器 */
+/* Date picker */
 .o_datepicker .o_ctl::after {
   content: "📅"; position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
   opacity: .6; pointer-events: none; font-size: 12px;
 }
 
-/* 数字 / 货币 */
+/* Numbers / currency */
 .o_field_monetary .o_ctl::before { content: "¤"; position: absolute; left: 8px; top: 50%; transform: translateY(-50%); color: #888; font-size: 12px; }
 .o_field_monetary .o_ctl .o_input { padding-left: 20px; }
 
-/* 附件 / 图片 */
+/* Attachments / images */
 .o_attachment { border: 1px dashed #ced4da; border-radius: 3px; padding: 12px; text-align: center; color: #888; background: #fafafa; }
 
-/* 类型徽标 */
+/* Type badge */
 .o_typebadge { font-size: 11px; color: #888; margin-top: 2px; }
 
-/* 选中高亮 */
+/* Selection highlight */
 .o_field_widget.sel, .o_group.sel, .o_notebook.sel, .o_alert.sel, .o_form_label.sel {
   outline: 2px solid #21b799; outline-offset: 1px; border-radius: 3px;
 }
 
-/* ── 笔记本（notebook）── */
+/* ── Notebook ── */
 .o_notebook { margin: 8px 0 16px; }
 .o_notebook_headers { display: flex; border-bottom: 1px solid #dee2e6; }
 .o_notebook_tab {
@@ -200,7 +200,7 @@ select.o_input { appearance: none; -webkit-appearance: none; background-image: l
 .o_notebook_tab.active { border-bottom-color: #21b799; color: #21b799; font-weight: 600; }
 .o_notebook .tab-pane { padding: 12px 4px; }
 
-/* ── 列表视图（one2many / list viewType）── */
+/* ── List view (one2many / list viewType) ── */
 .o_list_view { border: 1px solid #dee2e6; border-radius: 3px; overflow: hidden; margin: 4px 0; background: #fff; }
 .o_list_table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .o_list_table th {
@@ -212,7 +212,7 @@ select.o_input { appearance: none; -webkit-appearance: none; background-image: l
 .o_list_add { display: block; padding: 6px 10px; color: #21b799; font-size: 12px; cursor: pointer; background: #fff; border-top: 1px solid #eee; }
 .o_list_add:hover { background: #eafaf6; }
 
-/* ── 搜索视图 ── */
+/* ── Search view ── */
 .o_search_panel { padding: 8px 0; }
 .o_search_title { font-weight: 600; font-size: 14px; margin-bottom: 10px; }
 .o_search_filters { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -222,7 +222,7 @@ select.o_input { appearance: none; -webkit-appearance: none; background-image: l
 }
 .o_search_chip:hover { border-color: #21b799; color: #21b799; }
 
-/* ── 逻辑 / 未知 标注 ── */
+/* ── Logic / unknown annotations ── */
 .o_alert {
   font-size: 12px; padding: 6px 10px; border-radius: 3px;
   background: #fff3cd; border: 1px solid #ffe69c; color: #7a5b00; margin: 6px 0;
@@ -230,11 +230,11 @@ select.o_input { appearance: none; -webkit-appearance: none; background-image: l
 .o_alert.logic { background: #eef3ff; border-color: #cdd8f3; color: #335; }
 .o_alert.sel { outline: 2px solid #21b799; outline-offset: 1px; }
 
-/* ── 焦点跟随的上下文操作条（取代常驻停靠区 / 悬浮按钮）──
- * 仅在「鼠标焦点所在、且可编辑」的元素上方出现：容器 → ＋字段（展开模型字段下拉）
- * 且自身即拖放落点；任意可编辑元素 → ✎ 编辑 / 🗑 删除。键盘 / 选中态也会锚定到
- * 选中元素，保证键盘可达（modern-web-guidance：显式 <button> + 焦点 containment）。
- * 固定定位（position: fixed），不随画布滚动抖动；z-index 高于画布。 */
+/* ── Focus-following contextual toolbar (replaces permanent docks / hover buttons) ──
+ * Appears only above the editable element under mouse focus: container → "+ Field" (expands the model field picker)
+ * and is itself a drop target; any editable element → ✎ Edit / 🗑 Delete. Keyboard / selection also anchors it to
+ * the selected element for keyboard access (modern-web-guidance: explicit <button> + focus containment).
+ * Fixed positioning (position: fixed) does not shake with canvas scrolling; z-index is above the canvas. */
 .o_ctx_toolbar {
   position: fixed; z-index: 60; display: none;
   gap: 4px; align-items: center; padding: 4px 6px;
@@ -244,7 +244,7 @@ select.o_input { appearance: none; -webkit-appearance: none; background-image: l
 }
 .o_ctx_toolbar.show { display: flex; }
 .o_ctx_toolbar button {
-  min-width: 24px; min-height: 24px;   /* modern-web-guidance: ≥24px 命中区 */
+  min-width: 24px; min-height: 24px;   /* modern-web-guidance: ≥24px hit target */
   padding: 0 8px; height: 24px;
   border: 1px solid #21b799; border-radius: 5px;
   background: #fff; color: #1a7f6b; font-size: 12px; cursor: pointer;
@@ -259,13 +259,13 @@ select.o_input { appearance: none; -webkit-appearance: none; background-image: l
 }
 .o_ctx_toolbar.o_ctx_drop { border-color: #fb923c; box-shadow: 0 4px 14px rgba(251, 146, 60, .35); }
 .o_ctx_toolbar.o_ctx_drop::after {
-  content: "⤵ 拖放到此添加"; font-size: 11px; color: #c2410c; padding-left: 4px;
+  content: "⤵ Drop here to add"; font-size: 11px; color: #c2410c; padding-left: 4px;
 }
 
-/* 被上下文操作条锚定的宿主：轻微描边，提示「此处可操作」 */
+/* Host anchored by the contextual toolbar: a subtle outline hints that actions are available here */
 .o_ctx_host > * { box-shadow: 0 0 0 1px #21b799; }
 
-/* ── 切片预览（在基础层上标注继承修改）── */
+/* ── Slice preview (annotates inherited modifications on the base layer) ── */
 .o_slice_target { position: relative; outline: 2px dashed #8b5cf6; outline-offset: 1px; }
 .o_slice_target.o_slice_inherited { outline-color: #cbd5e1; }
 .o_slice_badge {
@@ -284,9 +284,9 @@ select.o_input { appearance: none; -webkit-appearance: none; background-image: l
 }
 .o_slice_replaced { opacity: .45; text-decoration: line-through; }
 
-/* ── 结构条：<header> / <footer> ──────────────────────────────
- * 画布仿真节点用 <div> 承载：它们是被编辑视图的可视化投影，不是本页的文档区域，
- * 用真实 <header>/<footer> 会给设计器页面带来第二个 banner/contentinfo landmark。
+/* ── Structural bars: <header> / <footer> ───────────────────────
+ * Canvas simulation nodes are carried by <div>: they are visual projections of the view being edited, not document regions of this page,
+ * using real <header>/<footer> would give the Designer page a second banner/contentinfo landmark.
  * ------------------------------------------------------------------ */
 .o_form_header_region { position: relative; padding-top: 20px; }
 .o_form_header_region.sel > .o_form_statusbar,
@@ -304,15 +304,15 @@ select.o_input { appearance: none; -webkit-appearance: none; background-image: l
 .o_form_footer > .o_struct_tag { top: 4px; left: 8px; }
 .o_form_footer_buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 
-/* 结构条作为普通容器出现时（切片 patch 元素 / 非 form 根位置） */
+/* Structural bars appearing as ordinary containers (slice patch elements / non-form root positions) */
 .o_struct_box { border: 1px dashed #a78bfa; border-radius: 8px; padding: 8px; margin: 8px 0; background: #faf8ff; }
 .o_struct_box.sel { outline: 2px solid #714b67; }
 .o_struct_title { font-size: 11px; color: #5b21b6; margin-bottom: 6px; }
 .o_struct_children { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 
-/* ── 通用布局块 <div> / 独立 <label> ──────────────────────
- * 二者都用 <div> 仿真：画布节点是「被编辑视图」的投影，孤立 <label>
- * 没有关联控件会污染设计器页面的表单语义（见 designer/README.md）。
+/* ── General layout block <div> / standalone <label> ───────────
+ * Both are simulated with <div>: canvas nodes project the view being edited, while an orphan <label>
+ * with no associated control would pollute the Designer page's form semantics (see designer/README.md).
  * ------------------------------------------------------------------ */
 .o_layout_div {
   border: 1px dashed #94a3b8; border-radius: 8px; padding: 8px 10px;
@@ -331,9 +331,9 @@ select.o_input { appearance: none; -webkit-appearance: none; background-image: l
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* ── 自定义 view type / view element 的画布投影（§2.1）────────
- * 一律用 <div> 承载：它们是「被编辑视图」的可视化，不是设计器页面的
- * 文档区域，也不把用户写的 Odoo tag 当成真实 DOM 标签名。
+/* ── Canvas projection of custom view types / view elements (§2.1) ─────
+ * Always carried by <div>: they visualize the view being edited, not document regions of the Designer page,
+ * and user-written Odoo tags are not treated as real DOM tag names.
  * ------------------------------------------------------------------ */
 .o_custom_type_banner {
   margin: 0 0 10px; padding: 6px 10px; border-radius: 6px;

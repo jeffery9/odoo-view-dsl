@@ -1,5 +1,5 @@
-# 标准视图 + 组合：sale.order 的 form / list / search 三类型，经 act_window 组合成最终屏幕
-# DSL 主语言 = YAML（结构见 docs/dsl_qweb_owl_specification.md §2 IR，一一对应）
+# Standard views + composition: the form / list / search types of sale.order, composed via act_window into the final screen
+# DSL primary language = YAML (structure maps one-to-one to docs/dsl_qweb_owl_specification.md §2 IR)
 module: dsl_sale_demo
 
 bindings:

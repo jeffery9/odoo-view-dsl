@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""三类自定义注册表全链路回归测试（规范 §2.1 / §6.7）。
+"""End-to-end regression tests for the three custom registries (spec §2.1 / §6.7).
 
-覆盖：viewTypes[]（自定义 view type）/ viewElements[]（自定义 view element）/
-actions[].type=client（自定义 action）的契约、IR 引用完整性、生成器、
-反向转换、旧写法兼容，以及样例端到端 pipeline。
+Covers: viewTypes[] (custom view types) / viewElements[] (custom view elements) /
+actions[].type=client (custom actions) contracts, IR reference integrity, generators,
+reverse conversion, legacy syntax compatibility, and sample end-to-end pipelines.
 
-运行（项目根目录下）：
+Run (from the project root):
     python3 tests/test_custom_registry.py
 """
 from __future__ import annotations
@@ -51,25 +51,25 @@ def _errors(doc: dict, schema: dict) -> list[str]:
     return [e.message for e in Draft202012Validator(schema).iter_errors(doc)]
 
 
-# ── 1) 结构契约 ──
+# ── 1) Structural contract ──
 def test_contract() -> None:
     j = json.loads((ROOT / "schema/dsl_schema.json").read_text(encoding="utf-8"))
     y = _schema()
     if j != y:
-        _fail("契约", "dsl_schema.yaml 与 .json 不等价")
+        _fail("contract", "dsl_schema.yaml and .json are not equivalent")
     Draft202012Validator.check_schema(j)
     if _errors(_example(), y):
-        _fail("契约", f"custom_registry.yaml 未通过 schema: {_errors(_example(), y)[:2]}")
+        _fail("contract", f"custom_registry.yaml did not pass schema: {_errors(_example(), y)[:2]}")
 
     base = {"module": "x", "bindings": [
         {"model": "sale.order", "viewType": "form", "views": [{"id": "v", "elements": []}]}]}
     counters = {
-        "customElement 缺 ref": {"elements": [{"kind": "customElement"}]},
-        "viewType 注册项缺 id": {"viewTypes": [{"name": "看板"}]},
-        "viewElement 注册项 id 非法": {"viewElements": [{"id": "1-bad"}]},
-        "props 契约项缺 name": {"viewElements": [{"id": "badge", "props": [{"required": True}]}]},
-        "client action 缺 tag": {"actions": [{"id": "a", "type": "client"}]},
-        "url action 缺 url": {"actions": [{"id": "a", "type": "url"}]},
+        "customElement missing ref": {"elements": [{"kind": "customElement"}]},
+        "viewType registration missing id": {"viewTypes": [{"name": "Board"}]},
+        "viewElement registration invalid id": {"viewElements": [{"id": "1-bad"}]},
+        "props contract item missing name": {"viewElements": [{"id": "badge", "props": [{"required": True}]}]},
+        "client action missing tag": {"actions": [{"id": "a", "type": "client"}]},
+        "url action missing url": {"actions": [{"id": "a", "type": "url"}]},
     }
     for label, extra in counters.items():
         doc = json.loads(json.dumps(base))
@@ -77,16 +77,16 @@ def test_contract() -> None:
         if "elements" in extra:
             doc["bindings"][0]["views"][0]["elements"] = extra["elements"]
         if not _errors(doc, y):
-            _fail("契约反例", f"「{label}」未被 schema 拦截")
-    _ok("两份 schema 等价、样例合法、6 个注册表反例均被拦截")
+            _fail("contract negative case", f"\"{label}\" was not rejected by the schema")
+    _ok("two schemas equivalent, example valid, all 6 registry negative cases rejected")
 
 
-# ── 2) IR 引用完整性 ──
+# ── 2) IR reference integrity ──
 def test_registry_validation() -> None:
     spec = _example()
     issues = dsl_validate.check_registry_refs(spec)
     if [i for i in issues if i.severity == "error"]:
-        _fail("IR 正例", f"合法样例被误报: {[(i.code, i.message) for i in issues]}")
+        _fail("IR positive case", f"valid example reported falsely: {[(i.code, i.message) for i in issues]}")
 
     def codes(doc: dict) -> set[str]:
         return {i.code for i in dsl_validate.check_registry_refs(doc) if i.severity == "error"}
@@ -94,88 +94,88 @@ def test_registry_validation() -> None:
     bad_type = json.loads(json.dumps(spec))
     bad_type["bindings"][1]["viewType"] = "partener_board"
     if "CUSTOM_TYPE_UNREGISTERED" not in codes(bad_type):
-        _fail("IR", "未注册的自定义 viewType 未被拦截")
+        _fail("IR", "unregistered custom viewType not rejected")
 
     bad_ref = json.loads(json.dumps(spec))
     bad_ref["bindings"][1]["views"][0]["elements"][0]["ref"] = "no_such_element"
     if "CUSTOM_ELEMENT_UNREGISTERED" not in codes(bad_ref):
-        _fail("IR", "悬空 customElement.ref 未被拦截")
+        _fail("IR", "dangling customElement.ref not rejected")
 
     missing_prop = json.loads(json.dumps(spec))
     missing_prop["bindings"][1]["views"][0]["elements"][0]["props"] = {}
     if "CUSTOM_ELEMENT_PROP_MISSING" not in codes(missing_prop):
-        _fail("IR", "缺失 required prop 未被拦截")
+        _fail("IR", "missing required prop not rejected")
 
     unknown_prop = json.loads(json.dumps(spec))
     unknown_prop["bindings"][1]["views"][0]["elements"][0]["props"]["bogus"] = "1"
     if "CUSTOM_ELEMENT_PROP_UNKNOWN" not in codes(unknown_prop):
-        _fail("IR", "未声明 prop 未被拦截")
+        _fail("IR", "undeclared prop not rejected")
 
     dup = json.loads(json.dumps(spec))
     dup["viewTypes"].append(dict(dup["viewTypes"][0]))
     if "CUSTOM_TYPE_DUPLICATE" not in codes(dup):
-        _fail("IR", "重复类型键未被拦截")
+        _fail("IR", "duplicate type key not rejected")
 
     reserved = json.loads(json.dumps(spec))
     reserved["viewElements"].append({"id": "field", "tag": "F"})
     if "CUSTOM_ELEMENT_RESERVED" not in codes(reserved):
-        _fail("IR", "自定义元素 id 侵占内置 kind 未被拦截")
+        _fail("IR", "custom element id occupying a built-in kind not rejected")
 
     sliced = json.loads(json.dumps(spec))
     sliced["bindings"][1]["views"].append(
         {"id": "s", "mode": "extension", "inherit": "partner_board_main", "patches": []})
     if "CUSTOM_TYPE_INHERIT_UNSUPPORTED" not in codes(sliced):
-        _fail("IR", "自定义类型的 inherit 切片未被拦截")
+        _fail("IR", "inherit slice of a custom type not rejected")
 
     no_tag = json.loads(json.dumps(spec))
     no_tag["actions"][0].pop("tag")
     if "CUSTOM_ACTION_TAG_MISSING" not in codes(no_tag):
-        _fail("IR", "client action 缺 tag 未被拦截")
+        _fail("IR", "client action missing tag not rejected")
 
     unused = json.loads(json.dumps(spec))
     unused["viewElements"].append({"id": "unused_tile", "tag": "UnusedTile"})
     warns = {i.code for i in dsl_validate.check_registry_refs(unused) if i.severity == "warning"}
     if "CUSTOM_ELEMENT_UNUSED" not in warns:
-        _fail("IR", "未使用注册项未给出 WARNING")
-    _ok("IR 引用完整性：8 类违规拦截、未使用声明告警，合法样例 0 error")
+        _fail("IR", "unused registration did not produce a WARNING")
+    _ok("IR reference integrity: 8 violation classes rejected, unused declarations warned, valid example 0 errors")
 
 
-# ── 3) 生成器 ──
+# ── 3) Generators ──
 def test_generators() -> None:
     spec = _example()
     reg = collect_registry(spec)
     if set(reg["viewTypes"]) != {"partner_board"} or set(reg["viewElements"]) != {"status_badge", "metric_tile"}:
-        _fail("注册表索引", f"collect_registry 结果异常: {list(reg)}")
+        _fail("registry index", f"collect_registry result abnormal: {list(reg)}")
 
     b = spec["bindings"][1]
     ok, typedef = resolve_custom_type(b, b["views"][0], reg)
     if not ok or typedef.get("id") != "partner_board" or typedef.get("className") != "PartnerBoard":
-        _fail("类型解析", f"注册表命中异常: {ok}, {typedef}")
+        _fail("type resolution", f"registry lookup abnormal: {ok}, {typedef}")
 
-    # 旧写法兼容：viewType=custom + custom:true → 隐式注册项，类型键 = view.id
+    # legacy syntax compatibility: viewType=custom + custom:true → implicit registration, type key = view.id
     legacy = yaml.safe_load((ROOT / "examples/partner_combo.yaml").read_text(encoding="utf-8"))
     legacy_reg = collect_registry(legacy)
     legacy_b = legacy["bindings"][1]
     ok2, td2 = resolve_custom_type(legacy_b, legacy_b["views"][0], legacy_reg)
     if not ok2 or td2.get("id") != "partner_card":
-        _fail("兼容", f"旧 custom 写法退化异常: {td2}")
+        _fail("compatibility", f"legacy custom syntax degraded abnormally: {td2}")
 
-    # QWeb IR：自定义元素按注册表 tag 展开，props 补 default，children 递归
+    # QWeb IR: custom elements expand by registry tag, props get defaults, children recurse
     node = qweb_ir.element_to_node(
         {"kind": "customElement", "ref": "status_badge", "props": {"state": "state"},
          "children": [{"kind": "field", "name": "name"}]},
         "form", {}, reg["viewElements"])
     s = qweb_ir.node_to_string(node)
-    if not (s.startswith("<StatusBadge") and 'state="state"' in s and 'label="状态"' in s
+    if not (s.startswith("<StatusBadge") and 'state="state"' in s and 'label="Status"' in s
             and '<field name="name"/>' in s):
-        _fail("QWeb IR", f"customElement 展开异常: {s}")
+        _fail("QWeb IR", f"customElement expansion abnormal: {s}")
     try:
         qweb_ir.element_to_node({"kind": "customElement", "ref": "nope"}, "form", {}, reg["viewElements"])
-        _fail("QWeb IR", "未注册 ref 未抛错（违反不静默降级）")
+        _fail("QWeb IR", "unregistered ref did not raise (violates no-silent-degradation)")
     except ValueError:
         pass
 
-    # 后端 B：注册项为权威（类型键 / 组件类 / services / tag / view_registry）
+    # backend B: the registry is authoritative (type key / component class / services / tag / view_registry)
     files, actions, views = backend_b.binding_custom_records(
         b, module="dsl_custom_registry", registry=reg, view_elements=reg["viewElements"])
     js = dict(files)["static/src/js/partner_board_main.js"]
@@ -183,76 +183,76 @@ def test_generators() -> None:
     for needle in ("class PartnerBoard extends Component", "useService('rpc')",
                    "registry.category(\"views\").add('partner_board'", "static type = 'partner_board'"):
         if needle not in js:
-            _fail("后端 B", f"JS 产物缺少 {needle}")
+            _fail("backend B", f"JS output missing {needle}")
     if "<StatusBadge" not in xml or "<MetricTile" not in xml:
-        _fail("后端 B", f"OWL 模板未展开自定义元素: {xml[:200]}")
+        _fail("backend B", f"OWL template did not expand custom elements: {xml[:200]}")
     if views[0]["fields"]["type"] != "partner_board" or views[0]["arch"] != "<partner_board/>":
-        _fail("后端 B", "ir.ui.view 的 type / arch 未用注册类型键")
+        _fail("backend B", "ir.ui.view type / arch did not use the registered type key")
     if actions[0]["fields"]["tag"] != "dsl_custom_registry.partner_board":
-        _fail("后端 B", "client action tag 未取注册表 tag")
+        _fail("backend B", "client action tag not taken from registry tag")
 
-    # 顶层 client action
+    # top-level client action
     recs = backend_a.explicit_action_records(spec["actions"], module="dsl_custom_registry")
     client = [r for r in recs if r["model"] == "ir.actions.client"][0]
     if client["fields"]["tag"] != "dsl_custom_registry.partner_board" or client["fields"]["params"] != {"defaultTab": "all"}:
-        _fail("后端 A", f"client action 记录异常: {client['fields']}")
+        _fail("backend A", f"client action record abnormal: {client['fields']}")
 
-    # Composition：具名自定义类型进入 view_mode + act_window.view
+    # Composition: named custom types enter view_mode + act_window.view
     acts, awvs = backend_a.composition_action_records(
         spec["compositions"][0], module="dsl_custom_registry", id_map={},
         custom_view_xmlid={"partner_board_main": "dsl_custom_registry.view_partner_board_main"},
         custom_types=set(reg["viewTypes"]))
     if acts[0]["fields"]["view_mode"] != "list,partner_board" or not awvs:
-        _fail("Composition", f"自定义类型未进入 view_mode: {acts[0]['fields']}")
+        _fail("Composition", f"custom type not in view_mode: {acts[0]['fields']}")
     try:
         backend_a.composition_action_records(
             {"kind": "act_window", "id": "x", "model": "res.partner",
              "views": [{"viewType": "partner_board"}]},
             module="x", id_map={}, custom_view_xmlid={}, custom_types=set(reg["viewTypes"]))
-        _fail("Composition", "缺 ref 的自定义视图未被拒绝（静默跳过）")
+        _fail("Composition", "custom view missing ref not rejected (silently skipped)")
     except ValueError:
         pass
-    _ok("生成器：注册表为权威、OWL 三件套/view_registry/client action/Composition 全打通，旧 custom 写法兼容")
+    _ok("generators: registry is authoritative, OWL trio / view_registry / client action / Composition all working, legacy custom syntax compatible")
 
 
-# ── 4) 反向转换 ──
+# ── 4) Reverse conversion ──
 def test_round_trip() -> None:
     spec = _example()
     reg = collect_registry(spec)
     arch = ('<form><div class="o_board_tiles">'
-            '<StatusBadge state="state" label="状态"/>'
-            '<MetricTile value="partner_count" caption="伙伴总数"/>'
+            '<StatusBadge state="state" label="Status"/>'
+            '<MetricTile value="partner_count" caption="Partner Count"/>'
             '<field name="name"/></div></form>')
     back, warns = arch_to_spec(arch, module="t", model="res.partner", registries=reg)
     kids = back["bindings"][0]["views"][0]["elements"][0]["children"]
     if [k["kind"] for k in kids] != ["customElement", "customElement", "field"]:
-        _fail("反向", f"自定义元素未还原: {kids}")
-    if kids[0]["ref"] != "status_badge" or kids[0]["props"] != {"state": "state", "label": "状态"}:
-        _fail("反向", f"ref / props 还原失真: {kids[0]}")
+        _fail("reverse", f"custom elements not restored: {kids}")
+    if kids[0]["ref"] != "status_badge" or kids[0]["props"] != {"state": "state", "label": "Status"}:
+        _fail("reverse", f"ref / props restored incorrectly: {kids[0]}")
     if [t["id"] for t in back.get("viewTypes", [])] != ["partner_board"]:
-        _fail("反向", "viewTypes[] 未写回产物")
+        _fail("reverse", "viewTypes[] not written back to output")
     if _errors(back, _schema()):
-        _fail("反向", f"产物未通过 schema: {_errors(back, _schema())[:2]}")
+        _fail("reverse", f"output did not pass schema: {_errors(back, _schema())[:2]}")
     regen = backend_a.binding_view_records(
         back["bindings"][0], module="t", view_elements=reg["viewElements"])[0]["arch"]
     if regen != arch:
-        _fail("往返", f"正→反→正 arch 不一致: {regen}")
+        _fail("round-trip", f"forward→reverse→forward arch mismatch: {regen}")
 
     raw, _ = arch_to_spec(arch, module="t", model="res.partner")
     kinds = [k["kind"] for k in raw["bindings"][0]["views"][0]["elements"][0]["children"]]
     if kinds[0] != "raw" or "viewElements" in raw:
-        _fail("反向", "未提供 registries 时应退化为 raw 且不虚构注册表")
-    _ok("反向：命中 tag → customElement、注册表原样写回、正→反→正逐字一致；无 registries 时保守退化")
+        _fail("reverse", "without registries should degrade to raw and not fabricate a registry")
+    _ok("reverse: matched tag → customElement, registry written back verbatim, forward→reverse→forward byte-for-byte identical; conservative degradation without registries")
 
 
-# ── 5) 端到端 ──
+# ── 5) End-to-end ──
 def test_pipeline() -> None:
     with tempfile.TemporaryDirectory() as td:
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             errs = pipeline.run(str(ROOT / "examples/custom_registry.yaml"), td)
         if errs:
-            _fail("pipeline", f"样例生成 {errs} 个 error:\n{buf.getvalue()[-800:]}")
+            _fail("pipeline", f"example generation returned {errs} errors:\n{buf.getvalue()[-800:]}")
         out = Path(td) / "dsl_custom_registry"
         data_xml = (out / "views/dsl_generated.xml").read_text(encoding="utf-8")
         js = (out / "static/src/js/partner_board_main.js").read_text(encoding="utf-8")
@@ -261,11 +261,11 @@ def test_pipeline() -> None:
                        '<field name="tag">dsl_custom_registry.partner_board</field>',
                        'model="ir.actions.client"'):
             if needle not in data_xml:
-                _fail("pipeline", f"data XML 缺少 {needle}")
+                _fail("pipeline", f"data XML missing {needle}")
         if 'registry.category("views").add(\'partner_board\'' not in js:
-            _fail("pipeline", "OWL JS 未按注册类型键注册 view_registry")
+            _fail("pipeline", "OWL JS did not register view_registry under the registered type key")
 
-        # 反向（带 registries）后再正向：闭环 0 error
+        # reverse (with registries) then forward again: closed loop with 0 errors
         from oview.to_dsl import main as to_dsl_main
         rt = Path(td) / "rt.yaml"
         with contextlib.redirect_stderr(io.StringIO()):
@@ -274,14 +274,14 @@ def test_pipeline() -> None:
                          "--out", str(rt)])
         back = yaml.safe_load(rt.read_text(encoding="utf-8"))
         if _errors(back, _schema()):
-            _fail("pipeline", f"反向产物未通过 schema: {_errors(back, _schema())[:2]}")
+            _fail("pipeline", f"reversed output did not pass schema: {_errors(back, _schema())[:2]}")
         if [t["id"] for t in back.get("viewTypes", [])] != ["partner_board"]:
-            _fail("pipeline", "反向产物丢失 viewTypes[]")
+            _fail("pipeline", "reversed output lost viewTypes[]")
         with contextlib.redirect_stdout(io.StringIO()):
             errs2 = pipeline.run(str(rt), str(Path(td) / "rt2"))
         if errs2:
-            _fail("pipeline", f"反向产物再正向有 {errs2} 个 error")
-    _ok("端到端：样例 pipeline 0 error，产物含自定义类型/元素/动作，正→反→正闭环成立")
+            _fail("pipeline", f"forward generation from reversed output has {errs2} errors")
+    _ok("end-to-end: example pipeline 0 errors, output contains custom types/elements/actions, forward→reverse→forward loop holds")
 
 
 def main() -> None:
@@ -290,7 +290,7 @@ def main() -> None:
     test_generators()
     test_round_trip()
     test_pipeline()
-    print("=== 全部通过 ===")
+    print("=== All passed ===")
 
 
 if __name__ == "__main__":

@@ -1,46 +1,57 @@
-/* Odoo View DSL · OWL 组件化设计器（吃自己的狗食）
+/* Odoo View DSL · component-based OWL designer (dogfooding)
  * =========================================================================
- * 与 designer/ 原型「同契约、同输出」，但架构不同：
- *   原型：路径字符串寻址 + rerenderAll() 全量重渲染 + 全局单例浮动操作条。
- *   本版：节点稳定 _id 寻址 + OWL useState 细粒度响应式 + 每个 Node 组件
- *         自带 NodeToolbar / DropZone（DOM 归属正确）。
+ * Same contract and same output as the designer/ prototype, but a different architecture:
+ *   prototype: path-string addressing + full rerenderAll() + a global floating toolbar.
+ *   this version: stable node _id addressing + fine-grained OWL useState reactivity + each
+ *                 Node component owning its NodeToolbar / DropZone (correct DOM ownership).
  *
- * 为什么能根除原型两类缺陷：
- *   ① 「鼠标移开菜单就消失」：工具栏是节点自身 DOM 子树，鼠标移到工具栏时
- *      e.target.closest('[data-node-id]') 仍命中该节点，焦点不转移，无需 180ms 缓冲。
- *   ② 「嵌套时外层抢走内层焦点」：closest() 取最近的 data-node-id，内层工具栏
- *      的最近宿主恒为内层节点；每个节点只有自己的工具栏实例，互不干扰。
- *   二者由 DOM 祖先关系保证，不依赖手工几何计算与祖先守卫。
+ * Why the two prototype defects are gone:
+ *   1. "the menu disappears when the mouse leaves": the toolbar is inside the node's own DOM
+ *      subtree, so e.target.closest('[data-node-id]') still matches that node while hovering
+ *      the toolbar; focus does not move and no 180ms delay is needed.
+ *   2. "an outer node steals the inner node's focus": closest() takes the nearest data-node-id,
+ *      so an inner toolbar always belongs to the inner node; each node has its own toolbar.
+ *   Both are guaranteed by DOM ancestry, not by manual geometry or ancestor guards.
  *
- * 模板约束（已由 OWL 2.3.0 实测）：模板表达式作用域不含全局对象（JSON / Object /
- * Math 等不可用），复杂计算一律放组件 getter；t-att-class 用对象或字符串形式。
+ * Template constraints (verified with OWL 2.3.0): template expressions have no access to global
+ * objects (JSON / Object / Math are unavailable); complex computations belong in component
+ * getters; t-att-class accepts either an object or a string.
  * ========================================================================= */
 (function () {
   "use strict";
-  const { Component, useState, xml, mount, whenReady, useRef, useEffect, onMounted, onPatched } = owl;
+  const { Component, useState, xml, mount, whenReady, useRef, useEffect, onMounted, onPatched, onWillUnmount } = owl;
   const Core = window.DslCore;
-  const C = {};   // 组件注册表，末尾统一回填到每个类的 static components
+  const I18N = window.DSL_OWL_DESIGNER_I18N;
+  const t = I18N.t;
+  // OWL templates have no access to globals; this method is installed on every component.
+  // Reading store._ui.lang registers the reactive dependency used by i18n-change.
+  function tr(key, vars) {
+    if (this && this.store && this.store._ui) void this.store._ui.lang;
+    return t(key, vars);
+  }
+  const C = {};   // component registry, copied into every class at the end of the file
 
   // ────────────────────────── Store / Actions ──────────────────────────
-  // store 本身就是 DSL spec（bindings / viewTypes / ... 位于顶层，便于 Core.locate）。
-  // 所有 UI 元数据以 "_" 开头：toCleanSpec 的 replacer 会整体剥离，导出绝对干净。
+  // The store itself is the DSL spec (bindings / viewTypes / ... at the top level, so
+  // Core.locate works). All UI metadata starts with "_": toCleanSpec's replacer strips it.
   function makeStore() {
     const spec = Core.defaultSpec();
-    Core.injectStateIds(spec);                 // 给每个节点注入稳定 _id
+    Core.injectStateIds(spec);                 // inject a stable _id into every node
     spec._modelRegistry = JSON.parse(JSON.stringify(Core.SAMPLE_MODELS));
-    spec._notebookActive = {};                 // notebook _id -> 激活页索引
+    spec._notebookActive = {};                 // notebook _id -> active page index
     spec._ui = {
       activeB: 0, activeV: 0,
-      selectedId: null,      // 检查器锚定（键盘可达）
-      focusId: null,         // 鼠标焦点所在的最内层节点
+      selectedId: null,      // inspector anchor (keyboard accessible)
+      focusId: null,         // innermost node under the mouse
       previewScope: "chain",
-      previewMode: false,    // WYSIWYG 一等约束：纯预览隐藏全部编辑外壳，画布即最终 Odoo 视图
+      previewMode: false,    // WYSIWYG rule: preview hides editing chrome; canvas is the final Odoo view
       tab: "yaml",
-      rev: 0,                    // DSL 变更版本：输出 / 结构树等订阅它触发刷新
+      rev: 0,                    // DSL revision: output / structure tree subscribe for refresh
       dragField: null,
       notice: null,          // {title, body}
-      schemaOk: null,        // Ajv 状态：null / "ok" / "fallback"
+      schemaOk: null,        // Ajv status: null / "ok" / "fallback"
       schemaErrs: [],
+      lang: I18N.lang,
     };
     return spec;
   }
@@ -57,14 +68,14 @@
     A.node = (id) => { const loc = Core.locate(store, id); return loc ? loc.node : null; };
     A.loc = (id) => Core.locate(store, id);
 
-    // 细粒度响应式对「深层数组 push/splice」不总能通知到只做 JSON 序列化的组件，
-    // 故任何写操作统一递增 rev，让输出 / 检查器 / 结构树等读 rev 的组件可靠刷新。
+    // Fine-grained reactivity does not always notify components that only JSON-serialize deep
+    // arrays after push/splice; every write increments rev so output/inspector/tree refresh.
     A.touch = () => { ui.rev++; };
     A.focus = (id) => { if (ui.focusId !== id) ui.focusId = id; };
     A.blur = () => { ui.focusId = null; };
     A.setPreview = (v) => {
-      // 进入预览前记录编辑态画布宽度：隐藏侧栏后用 CSS 变量约束视图宽度，
-      // 保证「编辑态所见」与「纯预览所见」逐像素一致（WYSIWYG 一等约束）。
+      // Remember the editing canvas width so a chrome-free preview can constrain the view with
+      // a CSS variable, keeping editing and preview pixel-identical (first-class WYSIWYG).
       if (v && typeof document !== "undefined") {
         const el = document.querySelector(".o_form_view");
         const w = el && el.getBoundingClientRect().width;
@@ -78,7 +89,7 @@
     A.select = (id) => { ui.selectedId = id; if (id) ui.focusId = id; };
     A.notice = (title, body) => { ui.notice = { title: title, body: body }; };
 
-    // 落点：把新节点插到 parentId 容器的 index 处（切片层自动重定向到 patch.elements）
+    // Drop target: insert the new node at index in parentId (slices redirect to patch.elements)
     A.insertAt = (parentId, index, node) => {
       let pid = parentId, idx = index;
       if (A.isSlice()) {
@@ -87,7 +98,7 @@
         let pch = v.patches[0];
         if (!pch) { pch = { xpath: "", position: "inside", elements: [] }; v.patches.push(pch); }
         if (!pch.elements) pch.elements = [];
-        // 切片层的落点是 patch.elements 末尾，父节点用 patch 自身（无 kind，有 elements）
+        // In a slice the target is the end of patch.elements; the patch itself is the parent
         pid = pch._id || (pch._id = Core.freshId("patch"));
         idx = pch.elements.length;
       }
@@ -101,13 +112,13 @@
       const n = { kind: kind };
       (def.req || []).forEach((r) => { if (!n[r]) n[r] = kind === "field" ? "name" : "x"; });
       if (def.children) n.children = [];
-      if (kind === "notebook") n.pages = [{ string: "页 1", children: [] }];
-      if (kind === "group") n.string = "分组";
+      if (kind === "notebook") n.pages = [{ string: t("demo.pageN", { n: 1 }), children: [] }];
+      if (kind === "group") n.string = t("demo.group");
       if (kind === "div") n.class = "oe_title";
-      if (kind === "button") { n.string = "按钮"; n.type = "object"; }
-      if (kind === "separator") n.string = "分隔";
-      if (kind === "label") n.string = "标签";
-      if (kind === "page") n.string = "页";
+      if (kind === "button") { n.string = t("demo.button"); n.type = "object"; }
+      if (kind === "separator") n.string = t("demo.separator");
+      if (kind === "label") n.string = t("demo.label");
+      if (kind === "page") n.string = t("demo.page");
       return A.insertAt(parentId, index, n);
     };
     A.remove = (id) => {
@@ -133,19 +144,19 @@
       if (!arr) return;
       const j = i + dir;
       if (j < 0 || j >= arr.length) return;
-      // 结构条位置固定：普通元素不得越过首 header / 末 footer
+      // Structural bars are fixed: ordinary elements may not cross the first header / last footer
       if (Core.STRUCTURE_KINDS.indexOf(arr[i].kind) >= 0 || Core.STRUCTURE_KINDS.indexOf(arr[j].kind) >= 0) return;
       const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
       A.touch();
     };
 
-    // 图层 / 切片
+    // layers / slices
     A.addSlice = () => {
       const b = A.binding(); if (!b) return;
       const prev = (b.views || []).slice(0, ui.activeV + 1).map((v) => v.id).filter(Boolean);
       const inherit = prev.length ? prev[prev.length - 1] : "";
-      const nv = { id: "slice_" + (b.views.length + 1), name: "扩展切片", mode: "extension", inherit: inherit, patches: [] };
-      Core.injectIds(nv);          // 运行时新增层同样要有稳定 _id，保证按 id 寻址不退化
+      const nv = { id: "slice_" + (b.views.length + 1), name: t("demo.sliceName"), mode: "extension", inherit: inherit, patches: [] };
+      Core.injectIds(nv);          // runtime-added layers also need a stable _id for id addressing
       b.views.push(nv);
       ui.activeV = b.views.length - 1; ui.selectedId = null; A.touch();
     };
@@ -160,10 +171,10 @@
       b.views.splice(i, 1); ui.activeV = Math.min(ui.activeV, b.views.length - 1); ui.selectedId = null; A.touch();
     };
 
-    // 注册表
+    // registries
     A.addViewType = () => {
       const n = store.viewTypes.length + 1;
-      store.viewTypes.push({ id: "my_view_" + n, name: "自定义视图 " + n,
+      store.viewTypes.push({ id: "my_view_" + n, name: t("demo.newViewType", { n: n }),
         className: "MyView" + n, template: "my_module.MyView" + n, tag: "my_module.my_view_" + n }); A.touch();
     };
     A.addViewElement = () => {
@@ -172,10 +183,10 @@
     };
     A.addClientAction = () => {
       const n = store.actions.length + 1;
-      store.actions.push({ id: "action_client_" + n, name: "自定义动作", type: "client", tag: "my_module.ClientAction" }); A.touch();
+      store.actions.push({ id: "action_client_" + n, name: t("demo.clientAction"), type: "client", tag: "my_module.ClientAction" }); A.touch();
     };
 
-    // 输出
+    // output
     A.clean = () => JSON.parse(JSON.stringify(store, (k, v) => (k.startsWith("_") ? undefined : v)));
     A.yaml = () => {
       const clean = A.clean();
@@ -187,22 +198,23 @@
     A.allErrs = () => {
       const lean = A.leanErrs();
       let full = [];
-      if (A._schema) { try { full = A._schema(A.clean()); } catch (_) { /* schema 异常时退回 lean */ } }
+      if (A._schema) { try { full = A._schema(A.clean()); } catch (_) { /* fall back to lean on schema errors */ } }
       const extra = full.concat(ui.schemaErrs || []).filter((x) => lean.indexOf(x) < 0);
       return lean.concat(extra);
     };
     return A;
   }
 
-  // 常用小工具（组件 getter 里调用，模板不直接引用全局对象）
-  // ── WYSIWYG 示例数据 ──────────────────────────────────────────────
-  // 只用于画布控件渲染，存放在模块常量里，不写入 spec，因此不会出现在 YAML / arch。
+  // Common helpers (called from component getters; templates do not access globals).
+  // ---- WYSIWYG sample data -------------------------------------------------------------
+  // Used only for canvas control rendering. Kept in a module constant, never written to the
+  // spec, so it never appears in YAML / arch.
   const DEMO_VALUES = {
     "sale.order": {
       name: "SO-2026-001", partner_id: "Deco Addict", date_order: "2026-11-12 09:30",
       validity_date: "2026-12-31", user_id: "Mitchell Admin",
       pricelist_id: "Public Pricelist", amount_total: "12,450.00",
-      note: "请于月底前交付，随货附质检报告。", client_order_ref: "PO-8891",
+      note: t("demo.note"), client_order_ref: "PO-8891",
       state: "sale", company_id: "My Company", currency_id: "USD"
     },
     "res.partner": {
@@ -227,17 +239,17 @@
   function demoFor(name, f, modelName) {
     const per = DEMO_VALUES[modelName] || {};
     if (per[name] !== undefined) return per[name];
-    const t = f && f.type;
-    if (t === "boolean") return true;
-    if (t === "integer" || t === "float") return 12;
-    if (t === "monetary") return "1,280.00";
-    if (t === "date") return "2026-11-15";
-    if (t === "datetime") return "2026-11-15 10:24";
-    if (t === "selection") return (f.selection && f.selection[0][0]) || "draft";
-    if (t === "many2one") return (f.relation || "关联") + " 记录";
-    if (t === "many2many") return ["标签 A", "标签 B"];
-    if (t === "text") return "示例文本内容。";
-    return (f && f.string ? f.string : "字段") + " 示例";
+    const typ = f && f.type;
+    if (typ === "boolean") return true;
+    if (typ === "integer" || typ === "float") return 12;
+    if (typ === "monetary") return "1,280.00";
+    if (typ === "date") return "2026-11-15";
+    if (typ === "datetime") return "2026-11-15 10:24";
+    if (typ === "selection") return (f.selection && f.selection[0][0]) || "draft";
+    if (typ === "many2one") return t("demo.relatedRecord", { name: f.relation || t("demo.related") });
+    if (typ === "many2many") return [t("demo.tagA"), t("demo.tagB")];
+    if (typ === "text") return t("demo.textContent");
+    return t("demo.fieldSample", { name: f && f.string ? f.string : t("field.fallback") });
   }
 
   const NUMERIC = ["col", "colspan", "priority", "sequence", "limit"];
@@ -248,22 +260,23 @@
     if (!node) return "";
     if (node.kind === "field") {
       const f = modelDef && Core.fieldOf(modelDef, node.name);
-      return node.string || (f && f.string) || node.name || "字段";
+      return node.string || (f && f.string) || node.name || t("field.fallback");
     }
     return node.string || node.name || node.kind || "";
   }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
   // ────────────────────────── DropZone ──────────────────────────
-  // 每个元素前 / 每个容器末尾都有落点：默认 6px 细线，hover 时浮出工具条，
-  // 不占布局高度、不淹没画布。DOM 归属自身，纯 CSS 展开，天然无抢焦问题。
+  // A drop zone sits before every element and at the end of every container: a 6px line that
+  // expands into a toolbar on hover. It takes no layout space and owns its DOM, so it cannot
+  // steal focus.
   class DropZone extends Component {
     setup() { this.store = this.props.store; this.act = this.props.act; }
     get options() {
-      const out = [{ value: "", label: "＋ 选择字段 / 组件…" }];
+      const out = [{ value: "", label: this.tr("drop.select") }];
       const md = this.act.modelDef();
-      if (md) md.fields.forEach((f) => out.push({ value: "field:" + f.name, label: "＋ 字段 " + f.name + "（" + f.type + "）" }));
-      ALL_ADD_KINDS.filter((k) => k !== "field").forEach((k) => out.push({ value: "kind:" + k, label: "＋ 组件 " + k }));
+      if (md) md.fields.forEach((f) => out.push({ value: "field:" + f.name, label: this.tr("drop.field", { name: f.name, type: f.type }) }));
+      ALL_ADD_KINDS.filter((k) => k !== "field").forEach((k) => out.push({ value: "kind:" + k, label: this.tr("drop.kind", { kind: k }) }));
       return out;
     }
     get isOver() { return this.store._ui.dragOver === this.key; }
@@ -289,23 +302,25 @@
          t-on-dragover="onDragOver" t-on-dragleave="onDragLeave" t-on-drop="onDrop">
       <div class="o_drop_line"></div>
       <div class="o_drop_tools">
-        <select aria-label="在此插入字段或组件" t-on-change="onPick" t-on-click="(ev) => ev.stopPropagation()">
+        <select t-att-aria-label="tr('aria.dropInsert')" t-on-change="onPick" t-on-click="(ev) => ev.stopPropagation()">
           <t t-foreach="options" t-as="opt" t-key="opt.value">
             <option t-att-value="opt.value" t-esc="opt.label"></option>
           </t>
         </select>
-        <span class="o_drop_hint">拖放字段到此处</span>
+        <span class="o_drop_hint" t-esc="tr('drop.hint')"></span>
       </div>
     </div>`;
   C.DropZone = DropZone;
 
   // ────────────────────────── NodeToolbar ──────────────────────────
-  // 每个 Node 一个实例；t-if 由「最内层焦点 / 选中」决定，DOM 是节点自身后代。
+  // One instance per Node; t-if is driven by the innermost focus / selection, and the DOM is
+  // a descendant of the node itself.
   class NodeToolbar extends Component {
     setup() {
       this.store = this.props.store; this.act = this.props.act;
       this.root = useRef("toolbarRoot");
-      // focusgroup 为渐进增强；原生不支持时用 roving-tabindex 提供单 tab stop + 箭头键
+      // focusgroup is progressive enhancement; fall back to roving-tabindex for a single tab
+      // stop plus arrow keys when it is unavailable.
       if (!("focusGroup" in HTMLElement.prototype)) {
         onMounted(() => this.roving());
         onPatched(() => this.roving());
@@ -339,8 +354,9 @@
     get isStructure() { return Core.STRUCTURE_KINDS.indexOf(this.node.kind) >= 0; }
     get show() {
       const ui = this.store._ui;
-      // 焦点优先：任何时候最多一个工具栏，严格「只在焦点所在元素出现」。
-      // 鼠标离开画布（focusId=null）时才回退到选中锚定，保证键盘可达。
+      // Focus wins: at most one toolbar at a time, shown only on the focused element.
+      // Fall back to the selection anchor only when the mouse leaves the canvas (focusId=null),
+      // so keyboard access still works.
       return ui.focusId ? ui.focusId === this.id : ui.selectedId === this.id;
     }
     get tag() { return this.node.kind === "field" ? this.node.name : this.node.kind; }
@@ -359,35 +375,35 @@
     onMove(ev, dir) { ev.stopPropagation(); this.act.move(this.id, dir); }
   }
   NodeToolbar.template = xml`
-    <div t-if="show" class="o_node_toolbar" role="toolbar" aria-label="元素上下文操作"
+    <div t-if="show" class="o_node_toolbar" role="toolbar" t-att-aria-label="tr('aria.nodeToolbar')"
          focusgroup="toolbar wrap" t-ref="toolbarRoot" t-att-data-node-id="id"
          t-on-mouseenter="onEnter" t-on-click="stop">
       <span class="o_nt_tag" t-esc="tag"></span>
       <t t-if="isContainer">
-        <select class="o_nt_pick" aria-label="添加字段到此处" t-on-change="onPickField">
-          <option value="">＋ 字段…</option>
+        <select class="o_nt_pick" t-att-aria-label="tr('aria.addFieldHere')" t-on-change="onPickField">
+          <option value="" t-esc="tr('toolbar.addFieldOption')"></option>
           <t t-foreach="fields" t-as="f" t-key="f.name">
             <option t-att-value="f.name" t-esc="f.name + ' (' + f.type + ')'"></option>
           </t>
         </select>
       </t>
-      <button type="button" title="编辑此元素" t-on-click="onEdit">✎</button>
+      <button type="button" t-att-title="tr('aria.editElement')" t-on-click="onEdit">✎</button>
       <t t-if="!isStructure">
-        <button type="button" title="上移" t-on-click="(ev) => this.onMove(ev, -1)">▲</button>
-        <button type="button" title="下移" t-on-click="(ev) => this.onMove(ev, 1)">▼</button>
+        <button type="button" t-att-title="tr('aria.moveUp')" t-on-click="(ev) => this.onMove(ev, -1)">▲</button>
+        <button type="button" t-att-title="tr('aria.moveDown')" t-on-click="(ev) => this.onMove(ev, 1)">▼</button>
       </t>
-      <button type="button" class="danger" title="删除此元素" t-on-click="onDelete">🗑</button>
+      <button type="button" class="danger" t-att-title="tr('aria.deleteElement')" t-on-click="onDelete">🗑</button>
     </div>`;
   C.NodeToolbar = NodeToolbar;
 
-  // ────────────────────────── FieldWidget（WYSIWYG 控件仿真） ──────────────────────────
+  // ------------------------------ FieldWidget (WYSIWYG control simulation) -----------------
   class FieldWidget extends Component {
     setup() { this.store = this.props.store; }
     get f() { return this.props.f; }
     get node() { return this.props.node; }
     get ctlId() { return "owl_ctl_" + this.node._id; }
-    get ariaLabel() { return (this.f && this.f.string) || this.node.string || this.node.name || "字段"; }
-    // 有可见 <label for> 时不写 aria-label；仅 nolabel 等无标签场景兜底
+    get ariaLabel() { return (this.f && this.f.string) || this.node.string || this.node.name || this.tr("field.fallback"); }
+    // Skip aria-label when a visible <label for> exists; only fall back for unlabeled cases
     get needsAria() { const n = this.node.nolabel; return n === true || n === 1 || n === "1"; }
     get required() { return !!(this.f && this.f.required) || this.node.required === "1" || this.node.required === 1; }
     get isLabelable() {
@@ -417,7 +433,7 @@
       return !this.readonly && !this.isStatusbar && !this.isLong && !this.isSelect &&
         !this.isBool && !this.isM2m && !this.isX2m && !this.isBinary;
     }
-    get opts() { return (this.f && this.f.selection) || [["v1", "选项1"], ["v2", "选项2"]]; }
+    get opts() { return (this.f && this.f.selection) || [["v1", this.tr("demo.option1")], ["v2", this.tr("demo.option2")]]; }
     get placeholder() {
       if (this.w === "email") return "name@example.com";
       if (this.w === "url") return "https://";
@@ -425,12 +441,12 @@
       if (this.type === "monetary") return "0.00";
       if (this.type === "integer" || this.type === "float") return "0";
       if (this.isDate) return this.type === "date" ? "YYYY-MM-DD" : "YYYY-MM-DD HH:MM";
-      return "请输入…";
+      return this.tr("ui.enterValue");
     }
     get cols() {
       const relName = this.f && this.f.relation;
       const rel = this.store._modelRegistry[relName];
-      return rel ? rel.fields.slice(0, 6) : [{ name: "col1", string: "列1" }, { name: "col2", string: "列2" }];
+      return rel ? rel.fields.slice(0, 6) : [{ name: "col1", string: this.tr("demo.col1") }, { name: "col2", string: this.tr("demo.col2") }];
     }
     get rows() {
       const relName = this.f && this.f.relation;
@@ -478,10 +494,10 @@
               <t t-foreach="r.cells" t-as="cell" t-key="cell_index"><td t-esc="cell"></td></t>
             </tr></t>
           </tbody></table>
-          <div class="o_list_add">+ 添加一行</div>
+          <div class="o_list_add" t-esc="tr('ui.addRow')"></div>
         </div>
       </t>
-      <t t-elif="isBinary"><div class="o_attachment">🖼 文件</div></t>
+      <t t-elif="isBinary"><div class="o_attachment" t-esc="tr('ui.binaryFile')"></div></t>
       <t t-elif="isPlain"><input class="o_input" t-att-id="ctlId" t-att-value="value"
                                   t-att-placeholder="placeholder" readonly="readonly"
                                   t-att-required="required ? 'required' : false"
@@ -490,15 +506,16 @@
   C.FieldWidget = FieldWidget;
 
   // ────────────────────────── NodeList ──────────────────────────
-  // items: [{ n: node, i: 该节点在真实数组中的索引 }]，保证 header/footer 过滤后
-  // DropZone 的插入索引仍与真实 elements 对齐。
+  // items: [{ n: node, i: the node's index in the real array }] keeps DropZone indices aligned
+  // with the real elements array even after header/footer are filtered out.
   class NodeList extends Component {
     setup() { this.store = this.props.store; this.act = this.props.act; }
     get editing() { return !this.props.store._ui.previewMode; }
   }
-  // WYSIWYG：文档流里只放真实视图元素（每个 Node 一个 grid/flex item）。
-  // 「元素前插入」的落点由各 Node 自身绝对定位承载；这里只在容器末尾放一个
-  // 绝对定位落点。二者都不参与布局，栅格列数与真实 Odoo arch 一致。
+  // WYSIWYG: only real view elements go into the document flow (one grid/flex item per Node).
+  // "Insert before" drop zones are absolutely positioned by each Node; this component adds one
+  // absolutely positioned zone at the container end. Neither affects layout, and the grid
+  // column count matches a real Odoo arch.
   NodeList.template = xml`
     <t>
       <t t-foreach="props.items" t-as="item" t-key="item.n._id">
@@ -510,7 +527,7 @@
     </t>`;
   C.NodeList = NodeList;
 
-  // ────────────────────────── Node（递归） ──────────────────────────
+  // -------------------------------------- Node (recursive) ------------------------------------
   class Node extends Component {
     setup() { this.store = this.props.store; this.act = this.props.act; }
     get n() { return this.props.node; }
@@ -533,7 +550,7 @@
       return t !== "one2many" && t !== "many2many" && t !== "binary" &&
         w !== "statusbar" && w !== "image" && w !== "pdf_viewer";
     }
-    // XML 模板属性不能写裸 &&，复合布尔放 getter
+    // XML template attributes cannot contain a bare &&; keep compound booleans in getters
     get showLabelFor() { return !this.hideLabel && this.labelable; }
     get editing() { return !this.store._ui.previewMode; }
     get hideLabel() {
@@ -542,7 +559,7 @@
     }
     get customLabel() {
       const d = this.customDef;
-      return (d && (d.name || d.tag)) || this.n.ref || "自定义组件";
+      return (d && (d.name || d.tag)) || this.n.ref || this.tr("ui.customComponent");
     }
     get f() { return this.modelDef && Core.fieldOf(this.modelDef, this.n.name) || null; }
     get label() { return labelOf(this.n, this.modelDef); }
@@ -569,22 +586,22 @@
       const ks = Object.keys(p);
       if (ks.length) return ks.map((k) => k + "=" + p[k]).join("  ");
       const d = this.customDef;
-      return (d && d.props && d.props.length) ? "（必填 props 待填）" : "（无 props）";
+      return (d && d.props && d.props.length) ? this.tr("ui.propsPending") : this.tr("ui.noProps");
     }
     get groupCols() { const c = parseInt(this.n.col, 10); return c > 0 ? c : 2; }
     get groupStyle() { return "grid-template-columns: repeat(" + this.groupCols + ", minmax(0,1fr))"; }
-    // colspan 必须作用在 grid item（.o_node 本身），而非内层控件 div
+    // colspan must be applied to the grid item (.o_node itself), not the inner control div
     get colspanStyle() {
       const c = parseInt(this.n.colspan, 10);
       return c > 1 ? "grid-column: span " + c : "";
     }
     get insIndex() { return this.props.index == null ? 0 : this.props.index; }
-    // 子节点列表（含真实索引）
+    // child node list (with real indices)
     get items() { return (this.n.children || []).map((cNode, i) => ({ n: cNode, i: i })); }
     get endIndex() { return (this.n.children || []).length; }
     get pages() {
       const ps = this.n.pages || [];
-      return ps.map((p, i) => ({ p: p, i: i, title: p.string || "页 " + (i + 1) }));
+      return ps.map((p, i) => ({ p: p, i: i, title: p.string || this.tr("demo.pageN", { n: i + 1 }) }));
     }
     get activePage() {
       const a = this.store._notebookActive[this.id];
@@ -608,11 +625,11 @@
       ev.stopPropagation();
       this.act.select(this.id);
     }
-    // 键盘 Tab 进入节点内的控件时同样锚定焦点（WCAG 2.1.1 / 1.4.13）
+    // Tab into a control inside the node also anchors focus (WCAG 2.1.1 / 1.4.13)
     onFocusIn(ev) { ev.stopPropagation(); this.act.focus(this.id); }
     onTab(ev, i) { ev.stopPropagation(); this.store._notebookActive[this.id] = i; }
   }
-  // 模板里不能引用全局对象；customDef 需要一个到 store 的引用
+  // Templates cannot reference globals; customDef needs an explicit reference to the store
   function storeOf(comp) { return comp.props.store; }
   Node.template = xml`
     <div t-att-class="cls" t-att-style="colspanStyle" t-att-data-node-id="id"
@@ -639,7 +656,7 @@
       <t t-elif="kind === 'label'">
         <div class="o_form_label o_standalone o_dsl_label"
              t-att-data-odoo-for="n.for || ''" t-att-data-odoo-class="n.class || ''">
-          <span t-esc="n.string || '标签'"></span>
+          <span t-esc="n.string || tr('demo.label')"></span>
         </div>
       </t>
 
@@ -647,7 +664,7 @@
         <div class="o_custom_widget" t-att-data-odoo-ref="n.ref || ''">
           <span class="o_custom_widget_label" t-esc="customLabel"></span>
           <span t-if="editing" class="o_custom_widget_tag" t-esc="customTag"></span>
-          <span t-if="!customDef" class="o_custom_warn">未注册</span>
+          <span t-if="!customDef" class="o_custom_warn" t-esc="tr('ui.notRegistered')"></span>
         </div>
       </t>
 
@@ -710,7 +727,8 @@
         <div t-if="editing" class="o_alert" t-esc="'▣ ' + kind"></div>
       </t>
 
-      <!-- 每个元素都有自己的停靠区：绝对定位在节点上沿，不占布局、不改变栅格 -->
+      <!-- Every element has its own drop zone, absolutely positioned at the node top; it takes
+           no layout space and does not change the grid. -->
       <DropZone t-if="editing" parentId="props.parentId" index="insIndex"
                 store="props.store" act="props.act"/>
     </div>`;
@@ -721,7 +739,7 @@
     setup() { this.store = this.props.store; this.act = this.props.act; }
     get view() { return this.act.view(); }
     get isSlice() { return this.act.isSlice(); }
-    // 切片层画布显示「基础层镜像」（只读），与原型一致
+    // A slice canvas shows a read-only mirror of the base layer, as in the prototype
     get renderView() {
       const v = this.view;
       if (!this.isSlice || !v) return v;
@@ -731,13 +749,13 @@
         const prev = b.views[k];
         if (prev && (prev.mode || "primary") === "primary") return prev;
       }
-      if (typeof ref === "string" && ref.indexOf(".") >= 0) return v; // 外部基视图：无本地镜像
+      if (typeof ref === "string" && ref.indexOf(".") >= 0) return v; // external base view: no local mirror
       return b.views[0] || v;
     }
     get rootId() { return (this.renderView && this.renderView._id) || ""; }
     get elements() { void this.store._ui.rev; return (this.renderView && this.renderView.elements) || []; }
     get editing() { return !this.store._ui.previewMode; }
-    // 模板是 XML：属性里不能出现裸 &&（会被当成实体），复杂布尔放 getter
+    // Templates are XML: a bare && in an attribute is parsed as an entity; keep booleans in getters
     get showSliceNote() { return this.isSlice && this.editing; }
     get header() { return this.elements.find((e) => e && e.kind === "header") || null; }
     get footer() { return this.elements.find((e) => e && e.kind === "footer") || null; }
@@ -750,16 +768,16 @@
     get endIndex() { return this.elements.length; }
     get sliceBadges() {
       if (!this.isSlice) return [];
-      const out = [{ txt: "切片层 · 基础层镜像（只读）", cur: true }];
+      const out = [{ txt: this.tr("ui.sliceMirror"), cur: true }];
       (this.view.patches || []).forEach((p, i) =>
-        out.push({ txt: "patch " + (i + 1) + " · " + (p.position || "after") + " " + (p.xpath || "(未设目标)"), cur: false }));
+        out.push({ txt: this.tr("ui.patchBadge", { n: i + 1, position: p.position || "after", xpath: p.xpath || this.tr("ui.noTarget") }), cur: false }));
       return out;
     }
   }
   FormCanvas.template = xml`
     <div class="o_form_view o_form_editable">
       <t t-if="showSliceNote">
-        <div class="o_slice_note">画布显示基础层镜像；在右栏「检查器」用 patches 编排修改。新组件会自动落入切片 patch.elements。</div>
+        <div class="o_slice_note" t-esc="tr('ui.sliceNote')"></div>
         <div class="o_slice_badges">
           <t t-foreach="sliceBadges" t-as="bd" t-key="bd_index">
             <span t-att-class="bd.cur ? 'o_slice_badge current' : 'o_slice_badge'" t-esc="bd.txt"></span>
@@ -800,9 +818,9 @@
     get editing() { return !this.store._ui.previewMode; }
     get isCustom() { return Core.isCustomVType(this.store, this.vt); }
     get title() {
-      if (this.isCustom) return "自定义 view type · " + this.vt + "（OWL 三件套由后端 B 生成）";
-      if (this.vt === "search") return "搜索视图 · 筛选 / 分组";
-      return "列表视图 · " + this.vt;
+      if (this.isCustom) return this.tr("ui.customTypeBanner", { vt: this.vt });
+      if (this.vt === "search") return this.tr("ui.searchView");
+      return this.tr("ui.listView", { vt: this.vt });
     }
   }
   PlainCanvas.template = xml`
@@ -813,15 +831,15 @@
           <NodeList parentId="rootId" items="items" endIndex="endIndex"
                     store="props.store" act="props.act" depth="0"/>
         </div>
-        <div t-if="editing" class="muted">设计器只编排 DSL 元素；权威结果以 <code>python3 -m oview.pipeline</code> 为准。</div>
+        <div t-if="editing" class="muted"><t t-esc="tr('ui.pipelineNotePrefix')"/><code>python3 -m oview.pipeline</code><t t-esc="tr('ui.pipelineNoteSuffix')"/></div>
       </div>
     </div>`;
   C.PlainCanvas = PlainCanvas;
 
   // ────────────────────────── ViewCanvas ──────────────────────────
-  // 统一用 mouseover 的 e.target.closest() 求最内层节点作为焦点。
-  // 关键：工具栏 / 落点是节点 DOM 子树，移上去时 closest 仍命中该节点，
-  // 焦点不转移；内层工具栏的最近宿主恒为内层，外层不会抢焦。
+  // Use mouseover + e.target.closest() to find the innermost node as the focus.
+  // Toolbars and drop zones are node DOM subtrees, so closest() still matches that node when
+  // hovering them; focus does not move, and an inner toolbar always belongs to the inner node.
   class ViewCanvas extends Component {
     setup() { this.store = this.props.store; this.act = this.props.act; }
     get isForm() { const t = this.act.viewType(); return t === "form"; }
@@ -841,7 +859,7 @@
   }
   ViewCanvas.template = xml`
     <div class="o_canvas_root" t-on-mouseover="onOver" t-on-mouseleave="onLeave" t-on-click="onClick">
-      <t t-if="!hasView"><div class="o_empty">无可用视图</div></t>
+      <t t-if="!hasView"><div class="o_empty" t-esc="tr('ui.noView')"></div></t>
       <t t-elif="isForm"><FormCanvas store="props.store" act="props.act"/></t>
       <t t-else=""><PlainCanvas store="props.store" act="props.act"/></t>
     </div>`;
@@ -859,34 +877,35 @@
     get activeV() { return this.store._ui.activeV; }
     get isSlice() { return this.act.isSlice(); }
     get preview() { return this.store._ui.previewMode; }
+    get previewLabel() { return this.preview ? this.tr("ui.backToEdit") : this.tr("ui.previewOnly"); }
     togglePreview() { this.act.togglePreview(); }
     onBinding(ev) { this.store._ui.activeB = +ev.target.value; this.store._ui.activeV = 0; this.act.select(null); }
     onView(ev) { this.store._ui.activeV = +ev.target.value; this.act.select(null); }
   }
   CanvasBar.template = xml`
     <div class="canvas-bar">
-      <label class="cb_label">绑定</label>
-      <select aria-label="编辑的 binding" t-on-change="onBinding">
+      <label class="cb_label" t-esc="tr('ui.binding')"></label>
+      <select t-att-aria-label="tr('aria.binding')" t-on-change="onBinding">
         <t t-foreach="bindings" t-as="b" t-key="b.i">
           <option t-att-value="b.i" t-att-selected="b.i === activeB" t-esc="b.t"></option>
         </t>
       </select>
-      <label class="cb_label">图层</label>
-      <select aria-label="当前编辑的图层" t-on-change="onView">
+      <label class="cb_label" t-esc="tr('ui.layer')"></label>
+      <select t-att-aria-label="tr('aria.currentLayer')" t-on-change="onView">
         <t t-foreach="views" t-as="v" t-key="v.i">
           <option t-att-value="v.i" t-att-selected="v.i === activeV" t-esc="v.t"></option>
         </t>
       </select>
-      <span class="hint" t-if="preview">纯预览：画布即最终 Odoo 视图，编辑外壳已隐藏</span>
-      <span class="hint" t-elif="isSlice">切片层：画布为基础层镜像，修改写入 patches</span>
-      <span class="hint" t-else="">悬停元素即出现 ✎ 编辑 / ＋字段 / 🗑 删除；虚线为落点</span>
+      <span class="hint" t-if="preview" t-esc="tr('ui.previewHint')"></span>
+      <span class="hint" t-elif="isSlice" t-esc="tr('ui.sliceHint')"></span>
+      <span class="hint" t-else="" t-esc="tr('ui.hoverHint')"></span>
       <button type="button" class="sm cb_preview" t-att-aria-pressed="preview ? 'true' : 'false'"
-              t-on-click="togglePreview" t-esc="preview ? '✎ 返回编辑' : '👁 纯预览'"></button>
+              t-on-click="togglePreview" t-esc="previewLabel"></button>
     </div>`;
   C.CanvasBar = CanvasBar;
 
   // ────────────────────────── FieldPalette / AddButtons ──────────────────────────
-  // 左栏工具箱：点击字段 / 组件时落入「选中容器」或视图根末尾。
+  // Left toolbox: clicking a field / component adds it to the selected container or view root.
   function defaultTarget(act, store) {
     const sel = store._ui.selectedId;
     if (sel) {
@@ -910,7 +929,7 @@
   }
   FieldPalette.template = xml`
     <div class="card">
-      <h2>字段工具箱</h2>
+      <h2 t-esc="tr('ui.fieldPalette')"></h2>
       <div class="palette">
         <t t-foreach="fields" t-as="f" t-key="f.name">
           <div class="chip" draggable="true" t-esc="f.name"
@@ -918,7 +937,7 @@
                t-on-click="() => this.onClick(f.name)"></div>
         </t>
       </div>
-      <div class="muted">拖到画布虚线落点，或点击落入选中容器 / 视图根。</div>
+      <div class="muted" t-esc="tr('ui.paletteHint')"></div>
     </div>`;
   C.FieldPalette = FieldPalette;
 
@@ -932,7 +951,7 @@
       const v = this.act.view(); if (!v) return;
       if (!v.elements) v.elements = [];
       const exists = v.elements.some((e) => e.kind === kind);
-      if (exists) { this.act.notice("结构条已存在", "每个视图根 elements 最多一个 " + kind + "。"); return; }
+      if (exists) { this.act.notice(this.tr("ui.structureExists"), this.tr("ui.structureExistsBody", { kind: kind })); return; }
       const bar = { kind: kind, children: [] };
       if (kind === "header") v.elements.unshift(bar);
       else Core.appendBeforeFooter(v.elements, bar);
@@ -951,21 +970,21 @@
   }
   AddButtons.template = xml`
     <div class="card">
-      <h2>添加组件</h2>
+      <h2 t-esc="tr('ui.addComponent')"></h2>
       <div class="addbtns">
         <t t-foreach="kinds" t-as="k" t-key="k">
           <button type="button" class="sm" t-esc="'＋ ' + k" t-on-click="() => this.onClick(k)"></button>
         </t>
       </div>
       <div class="addbtns structural">
-        <span class="muted">结构条（根 elements 首 / 末）</span>
+        <span class="muted" t-esc="tr('ui.structureBar')"></span>
         <t t-if="canStructure">
           <button type="button" class="sm" t-on-click="() => this.addStructure('header')">＋ header</button>
           <button type="button" class="sm" t-on-click="() => this.addStructure('footer')">＋ footer</button>
         </t>
       </div>
       <div class="addbtns custom" t-if="customDefs.length">
-        <span class="muted">自定义元素（先声明后引用）</span>
+        <span class="muted" t-esc="tr('ui.customElements')"></span>
         <t t-foreach="customDefs" t-as="d" t-key="d.id">
           <button type="button" class="sm" t-esc="'＋ ' + d.id" t-on-click="() => this.addCustomRef(d.id)"></button>
         </t>
@@ -979,7 +998,7 @@
     get views() {
       const b = this.act.binding();
       return (b && b.views || []).map((v, i) => ({
-        i: i, id: v.id || "", name: v.name || v.id || "层 " + i,
+        i: i, id: v.id || "", name: v.name || v.id || this.tr("demo.layerName", { n: i }),
         slice: (v.mode || "primary") === "extension",
         inherit: v.inherit || "", active: i === this.store._ui.activeV,
       }));
@@ -992,28 +1011,28 @@
   }
   LayerPanel.template = xml`
     <div class="card">
-      <h2>图层 / 切片</h2>
+      <h2 t-esc="tr('ui.layersTitle')"></h2>
       <div class="layers">
         <t t-foreach="views" t-as="v" t-key="v.i">
           <div t-att-class="v.active ? 'layer active' : 'layer'" t-on-click="() => this.onPick(v.i)">
             <div class="layer-head">
               <span class="layer-name" t-esc="v.name"></span>
-              <span t-att-class="v.slice ? 'layer-badge slice' : 'layer-badge base'" t-esc="v.slice ? '切片' : '基础层'"></span>
+              <span t-att-class="v.slice ? 'layer-badge slice' : 'layer-badge base'" t-esc="v.slice ? tr('ui.sliceBadge') : tr('ui.baseBadge')"></span>
             </div>
             <div class="layer-meta" t-esc="v.id"></div>
-            <input t-if="v.slice" class="layer-inherit" aria-label="inherit 目标" t-att-value="v.inherit"
+            <input t-if="v.slice" class="layer-inherit" t-att-aria-label="tr('aria.inheritTarget')" t-att-value="v.inherit"
                    t-on-change="(ev) => this.onInherit(ev, v.i)" t-on-click="(ev) => ev.stopPropagation()"/>
             <div class="layer-ctl">
-              <button type="button" class="sm" title="上移" t-on-click="(ev) => { ev.stopPropagation(); this.props.act.moveLayer(v.i, -1); }">▲</button>
-              <button type="button" class="sm" title="下移" t-on-click="(ev) => { ev.stopPropagation(); this.props.act.moveLayer(v.i, 1); }">▼</button>
-              <button type="button" class="sm danger" title="删除" t-if="v.i > 0"
+              <button type="button" class="sm" t-att-title="tr('aria.moveUp')" t-on-click="(ev) => { ev.stopPropagation(); this.props.act.moveLayer(v.i, -1); }">▲</button>
+              <button type="button" class="sm" t-att-title="tr('aria.moveDown')" t-on-click="(ev) => { ev.stopPropagation(); this.props.act.moveLayer(v.i, 1); }">▼</button>
+              <button type="button" class="sm danger" t-att-title="tr('ui.delete')" t-if="v.i > 0"
                       t-on-click="(ev) => { ev.stopPropagation(); this.props.act.removeLayer(v.i); }">✕</button>
             </div>
           </div>
         </t>
       </div>
-      <button type="button" class="sm primary" t-on-click="() => this.props.act.addSlice()">＋ 切片</button>
-      <div class="muted">层 0 恒为基础层；切片 inherit 指向前序层 id 或外部基视图 xml_id。</div>
+      <button type="button" class="sm primary" t-on-click="() => this.props.act.addSlice()" t-esc="tr('ui.addSlice')"></button>
+      <div class="muted" t-esc="tr('ui.layersHint')"></div>
     </div>`;
   C.LayerPanel = LayerPanel;
 
@@ -1047,52 +1066,52 @@
   }
   RegistryEditor.template = xml`
     <div class="card reg-card">
-      <h2>自定义注册（先声明后引用）</h2>
+      <h2 t-esc="tr('ui.registrations')"></h2>
 
-      <h3>viewTypes（自定义视图类型）</h3>
+      <h3 t-esc="tr('ui.viewTypesH3')"></h3>
       <t t-foreach="vtItems" t-as="it" t-key="it.i">
         <div class="reg-item">
-          <label>id（类型键）</label>
+          <label t-esc="tr('ui.typeKey')"></label>
           <input t-att-value="it.d.id || ''" t-on-input="(ev) => this.setField('viewTypes', it.i, 'id', ev)"/>
           <label>className</label>
           <input t-att-value="it.d.className || ''" t-on-input="(ev) => this.setField('viewTypes', it.i, 'className', ev)"/>
           <label>template</label>
           <input t-att-value="it.d.template || ''" t-on-input="(ev) => this.setField('viewTypes', it.i, 'template', ev)"/>
-          <button type="button" class="sm danger" t-on-click="() => this.removeAt('viewTypes', it.i)">删除</button>
+          <button type="button" class="sm danger" t-on-click="() => this.removeAt('viewTypes', it.i)" t-esc="tr('ui.delete')"></button>
         </div>
       </t>
-      <button type="button" class="sm" t-on-click="() => this.props.act.addViewType()">＋ 类型</button>
+      <button type="button" class="sm" t-on-click="() => this.props.act.addViewType()" t-esc="tr('ui.addType')"></button>
 
-      <h3>viewElements（自定义元素）</h3>
+      <h3 t-esc="tr('ui.viewElementsH3')"></h3>
       <t t-foreach="veItems" t-as="it" t-key="it.i">
         <div class="reg-item">
-          <label>id（引用名）</label>
+          <label t-esc="tr('ui.refName')"></label>
           <input t-att-value="it.d.id || ''" t-on-input="(ev) => this.setField('viewElements', it.i, 'id', ev)"/>
           <label>tag</label>
           <input t-att-value="it.d.tag || ''" t-on-input="(ev) => this.setField('viewElements', it.i, 'tag', ev)"/>
-          <label>必需 props（逗号分隔）</label>
+          <label t-esc="tr('ui.requiredProps')"></label>
           <input t-att-value="it.req" t-on-input="(ev) => this.setProps('viewElements', it.i, 'req', ev)"/>
-          <label>可选 props（逗号分隔）</label>
+          <label t-esc="tr('ui.optionalProps')"></label>
           <input t-att-value="it.opt" t-on-input="(ev) => this.setProps('viewElements', it.i, 'opt', ev)"/>
-          <button type="button" class="sm danger" t-on-click="() => this.removeAt('viewElements', it.i)">删除</button>
+          <button type="button" class="sm danger" t-on-click="() => this.removeAt('viewElements', it.i)" t-esc="tr('ui.delete')"></button>
         </div>
       </t>
-      <button type="button" class="sm" t-on-click="() => this.props.act.addViewElement()">＋ 元素</button>
+      <button type="button" class="sm" t-on-click="() => this.props.act.addViewElement()" t-esc="tr('ui.addElement')"></button>
 
-      <h3>actions（客户端动作）</h3>
+      <h3 t-esc="tr('ui.actionsH3')"></h3>
       <t t-foreach="actItems" t-as="it" t-key="it.i">
         <div class="reg-item">
           <label>id</label>
           <input t-att-value="it.d.id || ''" t-on-input="(ev) => this.setField('actions', it.i, 'id', ev)"/>
           <label>name</label>
           <input t-att-value="it.d.name || ''" t-on-input="(ev) => this.setField('actions', it.i, 'name', ev)"/>
-          <label>tag（type=client）</label>
+          <label t-esc="tr('ui.clientTag')"></label>
           <input t-att-value="it.d.tag || ''" t-on-input="(ev) => this.setField('actions', it.i, 'tag', ev)"/>
-          <button type="button" class="sm danger" t-on-click="() => this.removeAt('actions', it.i)">删除</button>
+          <button type="button" class="sm danger" t-on-click="() => this.removeAt('actions', it.i)" t-esc="tr('ui.delete')"></button>
         </div>
       </t>
-      <button type="button" class="sm" t-on-click="() => this.props.act.addClientAction()">＋ 动作</button>
-      <div class="muted">自定义视图类型不支持 inherit 切片；引用完整性由校验器兜底。</div>
+      <button type="button" class="sm" t-on-click="() => this.props.act.addClientAction()" t-esc="tr('ui.addAction')"></button>
+      <div class="muted" t-esc="tr('ui.regHint')"></div>
     </div>`;
   C.RegistryEditor = RegistryEditor;
 
@@ -1107,7 +1126,7 @@
           out.push({ i: out.length, t: ind + (e.kind === "field" ? "⨀ " + (e.name || "") : "▣ " + (e.kind || "?")) });
           if (e.children) walk(e.children, ind + "  ");
           (e.pages || []).forEach((pg) => {
-            out.push({ i: out.length, t: ind + "  ▤ " + (pg.string || "页") });
+            out.push({ i: out.length, t: ind + "  ▤ " + (pg.string || this.tr("demo.page")) });
             walk(pg.children, ind + "    ");
           });
         });
@@ -1120,14 +1139,14 @@
   }
   StructTree.template = xml`
     <div class="card">
-      <h2>结构树</h2>
+      <h2 t-esc="tr('ui.structTree')"></h2>
       <div class="tree">
         <t t-foreach="lines" t-as="l" t-key="l.i"><div t-esc="l.t"></div></t>
       </div>
     </div>`;
   C.StructTree = StructTree;
 
-  // ────────────────────────── Toolbox（左栏） ──────────────────────────
+  // ------------------------------ Toolbox (left column) -----------------------------------
   class Toolbox extends Component {
     setup() { this.store = this.props.store; this.act = this.props.act; }
     get models() { return Object.keys(this.store._modelRegistry); }
@@ -1153,9 +1172,9 @@
   Toolbox.template = xml`
     <div>
       <div class="card">
-        <h2>模型定义</h2>
-        <button type="button" class="sm" t-on-click="loadSamples">加载示例模型</button>
-        <input type="file" accept=".json" multiple="multiple" aria-label="上传模型定义 JSON" t-on-change="onUpload"/>
+        <h2 t-esc="tr('ui.modelDef')"></h2>
+        <button type="button" class="sm" t-on-click="loadSamples" t-esc="tr('ui.loadSamples')"></button>
+        <input type="file" accept=".json" multiple="multiple" t-att-aria-label="tr('aria.uploadModel')" t-on-change="onUpload"/>
         <div class="modlist">
           <t t-foreach="models" t-as="m" t-key="m"><div class="moditem" t-esc="m"></div></t>
         </div>
@@ -1168,7 +1187,7 @@
     </div>`;
   C.Toolbox = Toolbox;
 
-  // ────────────────────────── PatchEditor（切片 patches） ──────────────────────────
+  // --------------------------- PatchEditor (slice patches) --------------------------------
   class PatchEditor extends Component {
     setup() { this.store = this.props.store; this.act = this.props.act; }
     get view() { return this.act.view(); }
@@ -1202,11 +1221,11 @@
   }
   PatchEditor.template = xml`
     <div class="card">
-      <h2>切片修改 (patches)</h2>
+      <h2 t-esc="tr('ui.patchTitle')"></h2>
       <t t-foreach="patches" t-as="p" t-key="p_index">
         <div class="patch">
           <div class="insp-title"><span t-esc="'patch ' + (p_index + 1)"></span></div>
-          <label>xpath（仅 @name 稳定定位）</label>
+          <label t-esc="tr('ui.xpathLabel')"></label>
           <input t-att-value="p.xpath || ''" t-on-input="(ev) => this.setXpath(p_index, ev)"/>
           <label>position</label>
           <select t-on-change="(ev) => this.setPos(p_index, ev)">
@@ -1219,21 +1238,21 @@
               <span class="chip sm" t-esc="pe.t" t-on-click="() => this.removeElem(p_index, pe.i)"></span>
             </t>
           </div>
-          <select aria-label="向该 patch 添加字段" t-on-change="(ev) => { this.addElem(p_index, ev.target.value); ev.target.value = ''; }">
-            <option value="">＋ 字段…</option>
+          <select t-att-aria-label="tr('aria.addFieldToPatch')" t-on-change="(ev) => { this.addElem(p_index, ev.target.value); ev.target.value = ''; }">
+            <option value="" t-esc="tr('toolbar.addFieldOption')"></option>
             <t t-foreach="fields" t-as="f" t-key="f.name">
               <option t-att-value="f.name" t-esc="f.name"></option>
             </t>
           </select>
-          <button type="button" class="sm danger" t-on-click="() => this.removePatch(p_index)">删除 patch</button>
+          <button type="button" class="sm danger" t-on-click="() => this.removePatch(p_index)" t-esc="tr('ui.deletePatch')"></button>
         </div>
       </t>
-      <button type="button" class="sm" t-on-click="addPatch">＋ patch</button>
-      <div class="muted">position=attributes ↔ attrs[]；其余 ↔ elements[]。xpath 禁止 @string / @for。</div>
+      <button type="button" class="sm" t-on-click="addPatch" t-esc="tr('ui.addPatch')"></button>
+      <div class="muted" t-esc="tr('ui.patchHint')"></div>
     </div>`;
   C.PatchEditor = PatchEditor;
 
-  // ────────────────────────── Inspector（右栏） ──────────────────────────
+  // ------------------------------ Inspector (right column) --------------------------------
   class Inspector extends Component {
     setup() { this.store = this.props.store; this.act = this.props.act; }
     get node() { void this.store._ui.rev; return this.act.node(this.store._ui.selectedId); }
@@ -1298,7 +1317,7 @@
       if (ev.target.value === "") delete n.props[name]; else n.props[name] = ev.target.value;
       this.act.touch();
     }
-    // 未选中：视图元信息
+    // Nothing selected: show view metadata
     get view() { return this.act.view(); }
     get viewTypes() { return Core.VIEW_TYPES.concat((this.store.viewTypes || []).map((d) => d.id)); }
     get currViewType() { return this.act.viewType(); }
@@ -1309,25 +1328,26 @@
     }
     setInherit(ev) { if (this.view) this.view.inherit = ev.target.value.trim(); this.act.touch(); }
     get isSlice() { return this.act.isSlice(); }
+    get modeNote() { return "mode: " + ((this.view && this.view.mode) || "primary") + this.tr("ui.modeNote"); }
   }
   Inspector.template = xml`
     <div class="card">
-      <div class="insp-title"><span>检查器（显示控制）</span></div>
+      <div class="insp-title"><span t-esc="tr('ui.inspectorTitle')"></span></div>
 
       <t t-if="!node">
-        <div class="muted">在画布点选一个元素以编辑其属性；或用左栏字段工具箱添加。</div>
+        <div class="muted" t-esc="tr('ui.inspectHint')"></div>
         <t t-if="view">
-          <label>当前视图 id</label>
+          <label t-esc="tr('ui.currentViewId')"></label>
           <input t-att-value="view.id || ''" t-on-input="setViewId"/>
-          <label>viewType（binding 级）</label>
+          <label t-esc="tr('ui.viewTypeLabel')"></label>
           <select t-on-change="setViewType">
             <t t-foreach="viewTypes" t-as="vt" t-key="vt">
               <option t-att-value="vt" t-att-selected="vt === currViewType" t-esc="vt"></option>
             </t>
           </select>
-          <div class="muted" t-esc="'mode: ' + (view.mode || 'primary') + '（由左栏图层管理）'"></div>
+          <div class="muted" t-esc="modeNote"></div>
           <t t-if="isSlice">
-            <label>inherit（前序层 id / 外部基视图 xml_id）</label>
+            <label t-esc="tr('ui.inheritLabel')"></label>
             <input t-att-value="view.inherit || ''" t-on-input="setInherit"/>
           </t>
         </t>
@@ -1337,16 +1357,16 @@
         <div class="insp-title"><span t-esc="'▣ ' + kind"></span><span class="muted" t-esc="id"></span></div>
 
         <t t-if="isField">
-          <label>name（模型字段）*</label>
+          <label t-esc="tr('ui.nameField')"></label>
           <select t-on-change="setFieldName">
-            <option value="">（选择字段）</option>
+            <option value="" t-esc="tr('ui.selectField')"></option>
             <t t-foreach="modelFields" t-as="f" t-key="f.name">
               <option t-att-value="f.name" t-att-selected="f.name === node.name" t-esc="f.name + ' (' + f.type + ')'"></option>
             </t>
           </select>
           <label>widget</label>
           <select t-on-change="(ev) => this.setProp('widget', ev)">
-            <option value="">（默认）</option>
+            <option value="" t-esc="tr('ui.defaultWidget')"></option>
             <t t-foreach="widgetOpts" t-as="w" t-key="w">
               <option t-att-value="w" t-att-selected="w === node.widget" t-esc="w"></option>
             </t>
@@ -1354,9 +1374,9 @@
         </t>
 
         <t t-if="isCustom">
-          <label>ref（自定义元素）*</label>
+          <label t-esc="tr('ui.refCustom')"></label>
           <select t-on-change="setCustomRef">
-            <option value="">（选择注册项）</option>
+            <option value="" t-esc="tr('ui.selectRegistration')"></option>
             <t t-foreach="customDefs" t-as="d" t-key="d.id">
               <option t-att-value="d.id" t-att-selected="d.id === node.ref" t-esc="d.id"></option>
             </t>
@@ -1373,7 +1393,7 @@
             <label t-esc="p"></label>
             <t t-if="isBoolean(p)">
               <select t-on-change="(ev) => this.setBool(p, ev)">
-                <option value="" t-att-selected="node[p] === undefined">（未设置）</option>
+                <option value="" t-att-selected="node[p] === undefined" t-esc="tr('ui.unset')"></option>
                 <option value="1" t-att-selected="node[p] === true || node[p] === 1">1 / true</option>
                 <option value="0" t-att-selected="node[p] === false || node[p] === 0">0 / false</option>
               </select>
@@ -1386,17 +1406,17 @@
         </t>
 
         <t t-if="isContainer">
-          <div class="muted">容器：可在画布虚线落点拖入字段 / 组件，或用焦点工具栏「＋ 字段」。</div>
+          <div class="muted" t-esc="tr('ui.containerHint')"></div>
           <t t-if="kind === 'header' || kind === 'footer'">
-            <div class="muted">结构条位置由 arch 顺序固定（首 / 末），不可调序。</div>
+            <div class="muted" t-esc="tr('ui.structureFixed')"></div>
           </t>
         </t>
         <div class="row" style="margin-top:8px">
           <t t-if="!isStructure">
-            <button type="button" class="sm" t-on-click="() => this.props.act.move(id, -1)">▲ 上移</button>
-            <button type="button" class="sm" t-on-click="() => this.props.act.move(id, 1)">▼ 下移</button>
+            <button type="button" class="sm" t-on-click="() => this.props.act.move(id, -1)" t-esc="tr('ui.moveUp')"></button>
+            <button type="button" class="sm" t-on-click="() => this.props.act.move(id, 1)" t-esc="tr('ui.moveDown')"></button>
           </t>
-          <button type="button" class="sm danger" t-on-click="() => this.props.act.remove(id)">删除</button>
+          <button type="button" class="sm danger" t-on-click="() => this.props.act.remove(id)" t-esc="tr('ui.delete')"></button>
         </div>
       </t>
     </div>`;
@@ -1407,8 +1427,8 @@
     setup() { this.store = this.props.store; this.act = this.props.act; }
     get tab() { return this.store._ui.tab; }
     get out() {
-      void this.store._ui.rev;   // 订阅 DSL 变更版本，保证输出面板刷新
-      if (this.tab === "arch") return this.act.arch() || "<!-- 暂无可预览的标准视图 -->";
+      void this.store._ui.rev;   // subscribe to the DSL revision so the output panel refreshes
+      if (this.tab === "arch") return this.act.arch() || t("ui.noArchPreview");
       if (this.tab === "json") return JSON.stringify(this.act.clean(), null, 2);
       return this.act.yaml();
     }
@@ -1416,9 +1436,9 @@
     get statusCls() { return this.errs.length ? "status err" : "status ok"; }
     get statusText() {
       const t = this.store._ui.schemaOk;
-      const suffix = t === "ok" ? "（已用 schema 权威校验）" : "（lean 校验）";
-      return this.errs.length ? "✗ " + this.errs.length + " 个结构问题" + suffix
-        : "✓ DSL 通过校验" + suffix;
+      const suffix = t === "ok" ? this.tr("ui.schemaSuffix") : this.tr("ui.leanSuffix");
+      return this.errs.length ? "✗ " + this.tr("ui.issues", { n: this.errs.length }) + suffix
+        : this.tr("ui.passed") + suffix;
     }
     setTab(t) { this.store._ui.tab = t; }
     copy() {
@@ -1427,7 +1447,7 @@
   }
   OutputPanel.template = xml`
     <div class="card">
-      <h2>输出（Designer 只产出 DSL）</h2>
+      <h2 t-esc="tr('ui.outputTitle')"></h2>
       <div t-att-class="statusCls">
         <span t-esc="statusText"></span>
         <ul class="errs" t-if="errs.length">
@@ -1437,12 +1457,12 @@
       <div class="toolbar">
         <button type="button" t-att-class="tab === 'yaml' ? 'sm primary' : 'sm'" t-on-click="() => this.setTab('yaml')">YAML</button>
         <button type="button" t-att-class="tab === 'json' ? 'sm primary' : 'sm'" t-on-click="() => this.setTab('json')">JSON</button>
-        <button type="button" t-att-class="tab === 'arch' ? 'sm primary' : 'sm'" t-on-click="() => this.setTab('arch')">arch 预览</button>
+        <button type="button" t-att-class="tab === 'arch' ? 'sm primary' : 'sm'" t-on-click="() => this.setTab('arch')" t-esc="tr('ui.archPreview')"></button>
         <span class="grow"></span>
-        <button type="button" class="sm" t-on-click="copy">复制</button>
+        <button type="button" class="sm" t-on-click="copy" t-esc="tr('ui.copy')"></button>
       </div>
-      <pre role="region" aria-label="DSL 输出" tabindex="0"><code t-esc="out"></code></pre>
-      <div class="muted">权威转换请用 <code>python3 -m oview.pipeline</code>；此处 arch 仅作结构预览。</div>
+      <pre role="region" t-att-aria-label="tr('aria.dslOutput')" tabindex="0"><code t-esc="out"></code></pre>
+      <div class="muted"><t t-esc="tr('ui.authoritativePrefix')"/><code>python3 -m oview.pipeline</code><t t-esc="tr('ui.authoritativeSuffix')"/></div>
     </div>`;
   C.OutputPanel = OutputPanel;
 
@@ -1463,8 +1483,8 @@
     setup() {
       this.store = this.props.store;
       this.dlg = useRef("noticeDialog");
-      // showModal() 自带 inert / 焦点 containment / Esc / 焦点返回；
-      // closedby="any" 提供原生 light-dismiss，<form method="dialog"> 提供关闭按钮。
+      // showModal() provides inertness / focus containment / Esc / focus restoration;
+      // closedby="any" gives native light-dismiss and <form method="dialog"> the close button.
       useEffect(() => {
         const el = this.dlg.el;
         if (!el) return;
@@ -1472,7 +1492,7 @@
         if (open && !el.open) el.showModal();
         if (!open && el.open) el.close();
         const onClose = () => { this.store._ui.notice = null; };
-        // closedby 不可用的浏览器：按指针坐标判断 backdrop 点击（而非 event.target）
+        // Browsers without closedby: detect backdrop clicks by pointer coordinates, not event.target
         const onBackdrop = (ev) => {
           if ("closedBy" in HTMLDialogElement.prototype || ev.target !== el) return;
           const r = el.getBoundingClientRect();
@@ -1489,12 +1509,12 @@
       <t t-if="store._ui.notice">
         <h2 id="noticeTitle" t-esc="store._ui.notice.title"></h2>
         <p t-esc="store._ui.notice.body"></p>
-        <form method="dialog"><button value="ok" autofocus="autofocus" class="sm primary">知道了</button></form>
+        <form method="dialog"><button value="ok" autofocus="autofocus" class="sm primary" t-esc="tr('ui.gotIt')"></button></form>
       </t>
     </dialog>`;
   C.NoticeDialog = NoticeDialog;
 
-  // ────────────────────────── DesignerApp（根） ──────────────────────────
+  // ------------------------------ DesignerApp (root) ---------------------------------------
   function installSchema(store, act) {
     const ui = store._ui;
     const raw = window.ajv2020 || window.ajv || window.Ajv;
@@ -1519,8 +1539,21 @@
       this.store = useState(makeStore());
       this.act = createActions(this.store);
       installSchema(this.store, this.act);
-      // 暴露给冒烟测试与控制台排查（只读用途，不参与渲染）
+      // Exposed for smoke tests and console inspection (read-only; not part of rendering).
       if (window.DslDesigner) { window.DslDesigner.store = this.store; window.DslDesigner.act = this.act; }
+      const langSelect = document.getElementById("langSwitch");
+      if (langSelect) {
+        langSelect.value = I18N.lang;
+        langSelect.addEventListener("change", (ev) => I18N.setLang(ev.target.value));
+      }
+      const syncLang = () => {
+        const sel = document.getElementById("langSwitch");
+        if (sel) sel.value = I18N.lang;
+        this.store._ui.lang = I18N.lang;
+        this.act.touch();
+      };
+      document.addEventListener("dsl-owl:i18n-change", syncLang);
+      onWillUnmount(() => document.removeEventListener("dsl-owl:i18n-change", syncLang));
     }
     get preview() { return this.store._ui.previewMode; }
   }
@@ -1528,7 +1561,7 @@
     <div t-att-class="preview ? 'owl_app o_preview' : 'owl_app'">
       <header class="app_head">
         <h1>Odoo View DSL · Designer <span class="pill">OWL components</span></h1>
-        <p>组件化设计器：节点 _id 寻址 + 响应式 store；每个元素自带上下文工具栏与落点。只产出 DSL，转换交给 oview.pipeline。</p>
+        <p t-esc="tr('app.subtitle')"></p>
       </header>
       <main class="wrap">
         <div class="col left"><Toolbox store="store" act="act"/></div>
@@ -1539,17 +1572,18 @@
         <div class="col right"><RightPanel store="store" act="act"/></div>
       </main>
       <footer class="pagefoot">
-        <span>Designer 只产出 DSL；权威结果以 <code>python3 -m oview.pipeline</code> 为准。</span>
-        <span>画布中 <code>header</code> / <code>footer</code> 是 Odoo arch 结构条，不是本页文档区域。</span>
+        <span><t t-esc="tr('app.footerDslPrefix')"/><code>python3 -m oview.pipeline</code><t t-esc="tr('app.footerDslSuffix')"/></span>
+        <span t-esc="tr('app.footerStructure')"></span>
       </footer>
       <NoticeDialog store="store"/>
     </div>`;
   C.DesignerApp = DesignerApp;
 
-  // 统一回填组件表：所有类共享同一份完整映射，避免递归 / 前向引用的 TDZ 问题。
-  // 此时模板尚未渲染（渲染发生在 mount 之后），赋值一定生效。
+  // Fill the component table in one pass: every class shares the same complete map, which
+  // avoids TDZ issues with recursion / forward references. Templates are not rendered yet
+  // (rendering happens after mount), so the assignments are guaranteed to take effect.
   const all = Object.assign({}, C);
-  Object.keys(C).forEach((k) => { C[k].components = all; });
+  Object.keys(C).forEach((k) => { C[k].components = all; C[k].prototype.tr = tr; });
 
   window.DslDesigner = { store: null, act: null, C: C, makeStore: makeStore, createActions: createActions };
 
@@ -1559,8 +1593,8 @@
     mount(C.DesignerApp, target, { dev: false }).then((app) => {
       window.DslDesigner.app = app;
     }).catch((err) => {
-      // 挂载失败也要把原因暴露到页面，避免白屏无提示
-      target.textContent = "OWL 挂载失败：" + (err && err.message || err);
+      // Surface mount failures on the page instead of showing a blank screen
+      target.textContent = t("app.mountFailed") + (err && err.message || err);
       if (window.console) console.error(err);
     });
   });

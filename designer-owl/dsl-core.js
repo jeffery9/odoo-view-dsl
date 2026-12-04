@@ -1,20 +1,25 @@
-/* Odoo View DSL · 框架无关的 DSL 内核（被 OWL 组件化设计器复用）
+/* Odoo View DSL · framework-agnostic DSL kernel (reused by the OWL component designer)
  *
- * 本文件不依赖任何 UI 框架，只提供：
- *   - 数据契约（KIND_DEFS / WIDGETS / STRUCTURE_* / VIEW_TYPES）
- *   - 校验（与后端 validator 同结论的 leanValidate + buildArch）
- *   - 导出序列化（elemToXml / buildArch / toCleanSpec）
- *   - id 树工具（injectIds / findNode / insertChild / removeNode / updateNode）
+ * This file depends on no UI framework; it provides only:
+ *   - data contracts (KIND_DEFS / WIDGETS / STRUCTURE_* / VIEW_TYPES)
+ *   - validation (leanValidate + buildArch, consistent with the back-end validator)
+ *   - export serialization (elemToXml / buildArch / toCleanSpec)
+ *   - id-tree utilities (injectIds / findNode / insertChild / removeNode / updateNode)
  *
- * 与 designer/ 原型保持「同契约、同输出」：YAML 产物逐字节等价（仅多一个 _id 内部字段，导出时剥离）。
- * 关键架构转变（相对原型）：
- *   - 原型：状态用「路径字符串寻址 + rerenderAll() 全量重渲染」。
- *   - 本内核：每个节点带稳定 _id，store 只做「id 树局部变更」，组件按 _id 订阅局部子树。
+ * Same contract and same output as the designer/ prototype: YAML output is byte-for-byte
+ * equivalent (apart from one internal _id field, stripped on export).
+ * Key architectural change (vs the prototype):
+ *   - prototype: state addressed by path strings + full rerenderAll().
+ *   - this kernel: every node has a stable _id; the store only performs local id-tree changes,
+ *     and components subscribe to local subtrees by _id.
  */
 (function (global) {
   "use strict";
 
-  // ── kind 定义（与 designer/app.js 完全一致，保证契约等价）──
+  const I18N = window.DSL_OWL_DESIGNER_I18N;
+  const t = I18N.t;
+
+  // ---- kind definitions (identical to designer/app.js, keeping the contract equivalent) ----
   const KIND_DEFS = {
     field:       { req: ["name"], opt: ["string", "widget", "options", "colspan", "invisible", "readonly", "required", "domain", "context", "groups"], children: false },
     group:       { children: true, opt: ["string", "col", "colspan"] },
@@ -44,7 +49,7 @@
     "kanban", "gantt", "cohort", "map", "custom"];
   const CONTAINER_KINDS = ["group", "div", "header", "footer", "notebook", "page", "if", "foreach"];
   const STANDARD_TYPES = VIEW_TYPES.filter((t) => t !== "custom");
-  // arch 顺序敏感的结构条：只能是根 elements 的首 / 末元素，各最多一个
+  // Order-sensitive structural bars: at most one each, only as the first / last root element
   const STRUCTURE_KINDS = ["header", "footer"];
   const STRUCTURE_SCOPE = { header: ["form", "list"], footer: ["form"] };
 
@@ -56,11 +61,11 @@
     many2many: ["many2many", "many2many_tags", "many2many_binary", "kanban"], binary: ["binary", "image", "pdf_viewer"],
   };
 
-  // ── id 工具 ──
+  // ---- id utilities ----
   let _seq = 0;
   function freshId(prefix) { return (prefix || "n") + "_" + (++_seq); }
 
-  // 给整棵树的所有节点注入稳定 _id（幂等：已有 _id 不覆盖）
+  // Inject a stable _id into every node of the tree (idempotent: existing _ids are kept)
   function injectIds(node, seen) {
     seen = seen || new Set();
     if (!node || typeof node !== "object") return;
@@ -70,7 +75,7 @@
     if (Array.isArray(node.pages)) node.pages.forEach((p) => { injectIds(p, seen); if (Array.isArray(p.children)) p.children.forEach((c) => injectIds(c, seen)); });
     if (Array.isArray(node.elements)) node.elements.forEach((c) => injectIds(c, seen));
     if (Array.isArray(node.patches)) node.patches.forEach((p) => {
-      if (!p._id) p._id = freshId("patch");   // patch 自身作为 elements 落点容器，需可寻址
+      if (!p._id) p._id = freshId("patch");   // the patch itself is a drop container and must be addressable
       if (Array.isArray(p.elements)) p.elements.forEach((c) => injectIds(c, seen));
     });
   }
@@ -81,7 +86,7 @@
     (state.actions || []).forEach((a) => { if (!a._id) a._id = freshId("act"); });
   }
 
-  // 深度遍历查找节点，返回 { node, parent, index, path, container }
+  // Depth-first node lookup; returns { node, parent, index, path, container }
   function findNode(root, id, ctx) {
     ctx = ctx || { parent: null, index: -1, path: "", container: null };
     if (!root || typeof root !== "object") return null;
@@ -104,12 +109,12 @@
         if (Array.isArray(pg.children)) { r = walk(pg.children, pg, ctx.path + ".pages[" + pi + "].children", pg); if (r) return r; }
       }
     }
-    // 视图根的 elements（基础层）与切片 patches[].elements（扩展层）
+    // View-root elements (base layer) and slice patches[].elements (extension layer)
     if (Array.isArray(root.elements)) { r = walk(root.elements, root, ctx.path + ".elements", root); if (r) return r; }
     if (Array.isArray(root.patches)) {
       for (let pk = 0; pk < root.patches.length; pk++) {
         const pch = root.patches[pk];
-        // patch 自身也可作为落点父容器（切片层「新组件落入 patch.elements」）
+        // The patch itself can also be the parent container (new components land in patch.elements)
         if (pch._id === id) return { node: pch, parent: root, index: pk, path: ctx.path + ".patches[" + pk + "]", container: root };
         if (Array.isArray(pch.elements)) { r = walk(pch.elements, pch, ctx.path + ".patches[" + pk + "].elements", pch); if (r) return r; }
       }
@@ -117,7 +122,7 @@
     return null;
   }
 
-  // 在 state 中按 id 查找（从每个 view 根开始）
+  // Look up a node by id in the state (starting from each view root)
   function locate(state, id) {
     for (const b of (state.bindings || [])) {
       for (const v of (b.views || [])) {
@@ -128,7 +133,7 @@
     return null;
   }
 
-  // 「footer 恒在末尾」不变量：插入前若末尾是 footer，插到它之前
+  // "footer always last" invariant: insert before it when the last element is a footer
   function appendBeforeFooter(arr, obj) {
     if (!Array.isArray(arr)) return false;
     const last = arr[arr.length - 1];
@@ -142,18 +147,18 @@
     if (!loc) return false;
     const p = loc.node;
     let arr;
-    // notebook：落进「当前激活页」的 children
+    // notebook: land in the children of the currently active page
     if (p.kind === "notebook") {
       const pages = p.pages || (p.pages = []);
       const pi = (state._notebookActive && state._notebookActive[p._id] != null) ? state._notebookActive[p._id] : 0;
-      const page = pages[pi] || (pages[pi] = { string: "页 " + (pi + 1), children: [] });
+      const page = pages[pi] || (pages[pi] = { string: t("demo.pageN", { n: pi + 1 }), children: [] });
       if (!page.children) page.children = [];
       arr = page.children;
     } else if (p.kind === "page") {
       if (!p.children) p.children = [];
       arr = p.children;
     } else if (!p.kind && p.elements) {
-      // 视图根（无 kind，但持有 elements 数组）：落进根 elements，遵守 footer 末尾不变量
+      // View root (no kind, but holds elements): land in root elements, keeping footer last
       arr = p.elements || (p.elements = []);
     } else {
       arr = p.children || (p.children = []);
@@ -167,8 +172,8 @@
     const loc = locate(state, id);
     if (!loc || !loc.parent) return false;
     const p = loc.parent;
-    // 节点可能位于四种数组里：容器 children、notebook pages、视图根 elements、
-    // 切片 patch.elements。用引用比对找到真正持有它的数组，避免「删根元素无效」。
+    // A node may live in one of four arrays: container children, notebook pages, view-root
+    // elements, or a slice's patch.elements. Compare by reference to find the real owner.
     const candidates = [p.children, p.pages, p.elements];
     for (const arr of candidates) {
       if (!Array.isArray(arr)) continue;
@@ -195,13 +200,13 @@
     const n = loc.node;
     if (n.kind === "notebook") {
       const pages = n.pages || [];
-      const pi = 0; // 调用方用 state._notebookActive 自行选择；此处返回第一页 children 占位
+      const pi = 0; // callers choose via state._notebookActive; here the first page is a placeholder
       return pages.length ? (pages[pi].children || []) : [];
     }
     return n.children || [];
   }
 
-  // ── 定位铁律：只有 @name 是稳定且唯一的定位键（与后端 PATCH_XPATH_UNSTABLE 同步）──
+  // ---- Locating iron rule: only @name is a stable, unique key (in sync with back-end PATCH_XPATH_UNSTABLE) ----
   const XPATH_KINDS = new Set(["field", "filter", "button", "group", "div", "label",
     "separator", "page", "notebook", "header", "footer", "subview"]);
   function xpathForElement(e) {
@@ -219,28 +224,31 @@
   function widgetSuggestions(type) { return WIDGETS[type] || []; }
   function describeElem(e) { return e && e.kind === "field" ? (e.name || "field") : (e && e.kind) || "?"; }
   function posTextShort(pos) {
-    return { after: "之后插入", before: "之前插入", inside: "内添加", replace: "替换", attributes: "改属性" }[pos] || pos;
+    return {
+      after: t("pos.after"), before: t("pos.before"), inside: t("pos.inside"),
+      replace: t("pos.replace"), attributes: t("pos.attributes")
+    }[pos] || pos;
   }
   function defaultPatchElement(kind, modelDef) {
     const f = modelDef && modelDef.fields && modelDef.fields[0];
     switch (kind) {
       case "field": return { kind, name: f ? f.name : "name" };
-      case "button": return { kind, string: "按钮", type: "object" };
-      case "group": return { kind, string: "分组", children: [] };
-      case "notebook": return { kind, pages: [{ string: "页 1", children: [] }] };
-      case "page": return { kind, string: "页", children: [] };
-      case "separator": return { kind, string: "分隔" };
-      case "label": return { kind, string: "标签" };
+      case "button": return { kind, string: t("demo.button"), type: "object" };
+      case "group": return { kind, string: t("demo.group"), children: [] };
+      case "notebook": return { kind, pages: [{ string: t("demo.pageN", { n: 1 }), children: [] }] };
+      case "page": return { kind, string: t("demo.page"), children: [] };
+      case "separator": return { kind, string: t("demo.separator") };
+      case "label": return { kind, string: t("demo.label") };
       case "div": return { kind, class: "oe_title", children: [] };
-      case "filter": return { kind, name: "my_filter", string: "我的筛选" };
+      case "filter": return { kind, name: "my_filter", string: t("demo.myFilter") };
       case "if": return { kind, cond: "records", children: [] };
       case "foreach": return { kind, expr: "records", as: "rec", children: [] };
-      case "raw": return { kind, qweb: "<span/>", reason: "DSL 无法表达" };
+      case "raw": return { kind, qweb: "<span/>", reason: t("demo.rawReason") };
       default: return { kind };
     }
   }
 
-  // ── 校验（lean，与后端 dsl_validate 同结论）──
+  // ---- Validation (lean, consistent with back-end dsl_validate) ----
   function customTypeIds(spec) { return (spec.viewTypes || []).map((t) => t.id).filter(Boolean); }
   function isCustomVType(spec, vt) { return vt === "custom" || customTypeIds(spec).indexOf(vt) >= 0; }
   function viewTypeDef(spec, id) { return (spec.viewTypes || []).find((d) => d.id === id) || null; }
@@ -251,21 +259,21 @@
   function validateElements(spec, arr, basePath, modelDef, errs) {
     (arr || []).forEach((e, k) => {
       const eid = basePath + "[" + k + "]";
-      if (!e.kind) { errs.push(eid + ": 缺 kind"); return; }
-      const def = KIND_DEFS[e.kind]; if (!def) { errs.push(eid + ": 未知 kind '" + e.kind + "'"); return; }
-      (def.req || []).forEach((r) => { if (e[r] === undefined || e[r] === "" || e[r] === null) errs.push(eid + " (" + e.kind + ") 缺必填 '" + r + "'"); });
+      if (!e.kind) { errs.push(eid + ": " + t("validate.missingKind")); return; }
+      const def = KIND_DEFS[e.kind]; if (!def) { errs.push(eid + ": " + t("validate.unknownKind", { kind: e.kind })); return; }
+      (def.req || []).forEach((r) => { if (e[r] === undefined || e[r] === "" || e[r] === null) errs.push(eid + " " + t("validate.missingRequired", { kind: e.kind, name: r })); });
       if (e.kind === "customElement") {
         const d = viewElementDef(spec, e.ref);
-        if (!d) errs.push(eid + ": ref '" + (e.ref || "") + "' 未在 viewElements[] 注册");
+        if (!d) errs.push(eid + ": " + t("validate.refNotRegistered", { name: e.ref || "" }));
         else (d.props || []).forEach((p) => {
           if (p && p.required && !(e.props && e.props[p.name] !== undefined) && p.default === undefined)
-            errs.push(eid + ": 自定义元素缺必需 prop '" + p.name + "'");
+            errs.push(eid + ": " + t("validate.missingProp", { name: p.name }));
         });
       }
       if (e.kind === "field" && modelDef) {
         const f = fieldOf(modelDef, e.name);
-        if (!f) errs.push(eid + ": 字段 '" + e.name + "' 不在模型 " + modelDef.name + " 中");
-        else if (e.widget) { const sug = widgetSuggestions(f.type); if (sug.length && !sug.includes(e.widget)) errs.push(eid + ": widget '" + e.widget + "' 不是类型 " + f.type + " 的常规控件"); }
+        if (!f) errs.push(eid + ": " + t("validate.fieldNotInModel", { name: e.name, model: modelDef.name }));
+        else if (e.widget) { const sug = widgetSuggestions(f.type); if (sug.length && !sug.includes(e.widget)) errs.push(eid + ": " + t("validate.widgetMismatch", { name: e.widget, model: f.type })); }
       }
       if (def.children && e.children && e.children.length) validateElements(spec, e.children, eid + ".children", modelDef, errs);
     });
@@ -274,12 +282,12 @@
     STRUCTURE_KINDS.forEach((kind) => {
       const pos = [];
       (elements || []).forEach((e, i) => { if (e && e.kind === kind) pos.push(i); });
-      if (pos.length > 1) errs.push(basePath + ": 出现 " + pos.length + " 个 " + kind + "（arch 最多允许一个）");
+      if (pos.length > 1) errs.push(basePath + ": " + t("validate.tooManyStructural", { n: pos.length, kind: kind }));
       if (pos.length && STRUCTURE_SCOPE[kind].indexOf(viewType) < 0)
-        errs.push(basePath + ": " + kind + " 不适用于 viewType=" + viewType + "（允许 " + STRUCTURE_SCOPE[kind].join(" / ") + "）");
+        errs.push(basePath + ": " + t("validate.structuralScope", { kind: kind, viewType: viewType, scope: STRUCTURE_SCOPE[kind].join(" / ") }));
       pos.forEach((i) => {
         const want = kind === "header" ? 0 : elements.length - 1;
-        if (i !== want) errs.push(basePath + "[" + i + "]: " + kind + " 必须是根 elements 的" + (kind === "header" ? "首元素" : "末尾元素"));
+        if (i !== want) errs.push(basePath + "[" + i + "]: " + t("validate.structuralPosition", { kind: kind, want: t(kind === "header" ? "validate.firstElement" : "validate.lastElement") }));
       });
     });
     (elements || []).forEach((e, i) => {
@@ -287,13 +295,13 @@
         if (!x || typeof x !== "object") return;
         (x.children || []).forEach((c, ci) => {
           if (c && STRUCTURE_KINDS.indexOf(c.kind) >= 0)
-            errs.push(p + ".children[" + ci + "]: " + c.kind + " 不能嵌套在容器内（只能是视图根元素）");
+            errs.push(p + ".children[" + ci + "]: " + t("validate.structuralNested", { kind: c.kind }));
           walk(c, p + ".children[" + ci + "]");
         });
         (x.pages || []).forEach((pg, pi) => (pg.children || []).forEach((c, ci) => {
           const cp = p + ".pages[" + pi + "].children[" + ci + "]";
           if (c && STRUCTURE_KINDS.indexOf(c.kind) >= 0)
-            errs.push(cp + ": " + c.kind + " 不能嵌套在容器内（只能是视图根元素）");
+            errs.push(cp + ": " + t("validate.structuralNested", { kind: c.kind }));
           walk(c, cp);
         }));
       };
@@ -302,103 +310,103 @@
   }
   function leanValidate(spec) {
     const errs = [];
-    if (!spec.module) errs.push("根节点缺少 module");
-    if (!Array.isArray(spec.bindings) || !spec.bindings.length) errs.push("bindings 必须非空");
+    if (!spec.module) errs.push(t("validate.missingModule"));
+    if (!Array.isArray(spec.bindings) || !spec.bindings.length) errs.push(t("validate.emptyBindings"));
     const reservedTypes = new Set(STANDARD_TYPES.concat(["custom"]));
     const tIds = new Set(), eDefs = new Set();
-    (spec.viewTypes || []).forEach((t, i) => {
+    (spec.viewTypes || []).forEach((vt, i) => {
       const p = "viewTypes[" + i + "]";
-      if (!t.id) errs.push(p + ": 缺 id（类型键）");
-      else if (tIds.has(t.id)) errs.push(p + ": id '" + t.id + "' 重复");
-      else if (reservedTypes.has(t.id)) errs.push(p + ": id '" + t.id + "' 与标准/兼容类型同名");
-      if (t.id) tIds.add(t.id);
+      if (!vt.id) errs.push(p + ": " + t("validate.missingTypeId"));
+      else if (tIds.has(vt.id)) errs.push(p + ": " + t("validate.duplicateId", { name: vt.id }));
+      else if (reservedTypes.has(vt.id)) errs.push(p + ": " + t("validate.reservedTypeId", { name: vt.id }));
+      if (vt.id) tIds.add(vt.id);
     });
     (spec.viewElements || []).forEach((d, i) => {
       const p = "viewElements[" + i + "]";
-      if (!d.id) errs.push(p + ": 缺 id（引用名）");
-      else if (eDefs.has(d.id)) errs.push(p + ": id '" + d.id + "' 重复");
-      else if (KIND_DEFS[d.id]) errs.push(p + ": id '" + d.id + "' 与内置 kind 同名");
+      if (!d.id) errs.push(p + ": " + t("validate.missingRefId"));
+      else if (eDefs.has(d.id)) errs.push(p + ": " + t("validate.duplicateId", { name: d.id }));
+      else if (KIND_DEFS[d.id]) errs.push(p + ": " + t("validate.kindNameConflict", { name: d.id }));
       if (d.id) eDefs.add(d.id);
-      (d.props || []).forEach((q, j) => { if (!q || !q.name) errs.push(p + ".props[" + j + "]: 缺 name"); });
+      (d.props || []).forEach((q, j) => { if (!q || !q.name) errs.push(p + ".props[" + j + "]: " + t("validate.missingPropName")); });
     });
     spec.bindings.forEach((b, i) => {
       if (b.viewType && !reservedTypes.has(b.viewType) && !tIds.has(b.viewType))
-        errs.push("bindings[" + i + "]: viewType '" + b.viewType + "' 未在 viewTypes[] 注册");
+        errs.push("bindings[" + i + "]: " + t("validate.viewTypeNotRegistered", { name: b.viewType }));
       (b.views || []).forEach((v, j) => {
         if (v.viewType && !reservedTypes.has(v.viewType) && !tIds.has(v.viewType))
-          errs.push("bindings[" + i + "].views[" + j + "]: viewType 未在 viewTypes[] 注册");
+          errs.push("bindings[" + i + "].views[" + j + "]: " + t("validate.viewTypeNotRegisteredShort"));
         if (isExtension(v) && (b.viewType === "custom" || tIds.has(b.viewType) || b.custom))
-          errs.push("bindings[" + i + "].views[" + j + "]: 自定义视图类型不支持切片 inherit（后端 B 不预合并）");
+          errs.push("bindings[" + i + "].views[" + j + "]: " + t("validate.customNoInherit"));
       });
     });
     (spec.compositions || []).forEach((c, i) => {
       (c.views || []).forEach((r, j) => {
         if (r.viewType && !reservedTypes.has(r.viewType) && !tIds.has(r.viewType))
-          errs.push("compositions[" + i + "].views[" + j + "]: viewType 未在 viewTypes[] 注册");
+          errs.push("compositions[" + i + "].views[" + j + "]: " + t("validate.viewTypeNotRegisteredShort"));
       });
     });
     spec.bindings.forEach((b, i) => {
-      const bid = "bindings[" + i + "]"; if (!b.model) errs.push(bid + ": 缺 model"); if (!b.viewType) errs.push(bid + ": 缺 viewType");
+      const bid = "bindings[" + i + "]"; if (!b.model) errs.push(bid + ": " + t("validate.missingModel")); if (!b.viewType) errs.push(bid + ": " + t("validate.missingViewType"));
       const modelDef = spec._modelRegistry && spec._modelRegistry[b.model] || null;
       const views = b.views || [];
       const ids = views.map((v) => v.id);
-      if (ids.some((x) => !x) || new Set(ids).size !== ids.length) errs.push(bid + ": 层 id 重复或缺失");
+      if (ids.some((x) => !x) || new Set(ids).size !== ids.length) errs.push(bid + ": " + t("validate.layerIdDuplicate"));
       const primaries = views.filter((v) => !isExtension(v));
       const slices = views.filter(isExtension);
-      if (primaries.length > 1) errs.push(bid + ": 只能有一个基础层 (primary)");
+      if (primaries.length > 1) errs.push(bid + ": " + t("validate.onePrimary"));
       if (!primaries.length && !slices.every((v) => isExternalInherit(v.inherit)))
-        errs.push(bid + ": 缺少基础层，且切片未全部收敛到外部基视图");
+        errs.push(bid + ": " + t("validate.noPrimaryExternal"));
       if (primaries.length && views.length && isExtension(views[0]))
-        errs.push(bid + ": 层 0 必须是基础层 (primary)");
+        errs.push(bid + ": " + t("validate.layer0Primary"));
       views.forEach((v, j) => {
         const vid = bid + ".views[" + j + "]";
-        if (!v.id) errs.push(vid + ": 缺 id");
+        if (!v.id) errs.push(vid + ": " + t("validate.missingId"));
         if (isExtension(v)) {
-          if (!v.inherit) errs.push(vid + ": 切片必须有 inherit");
+          if (!v.inherit) errs.push(vid + ": " + t("validate.sliceNeedsInherit"));
           else if (!isExternalInherit(v.inherit)) {
-            if (ids.indexOf(v.inherit) < 0) errs.push(vid + ": inherit 目标 '" + v.inherit + "' 不存在");
-            else if (ids.indexOf(v.inherit) >= j) errs.push(vid + ": inherit 必须指向前序层");
+            if (ids.indexOf(v.inherit) < 0) errs.push(vid + ": " + t("validate.inheritMissing", { name: v.inherit }));
+            else if (ids.indexOf(v.inherit) >= j) errs.push(vid + ": " + t("validate.inheritOrder"));
           }
-          if (v.elements && v.elements.length) errs.push(vid + ": 切片不应带 elements（生成器只消费 patches）");
+          if (v.elements && v.elements.length) errs.push(vid + ": " + t("validate.sliceNoElements"));
         } else {
-          if (v.inherit) errs.push(vid + ": 基础层不应带 inherit");
-          if (v.patches && v.patches.length) errs.push(vid + ": 基础层不应带 patches");
+          if (v.inherit) errs.push(vid + ": " + t("validate.primaryNoInherit"));
+          if (v.patches && v.patches.length) errs.push(vid + ": " + t("validate.primaryNoPatches"));
         }
         (v.patches || []).forEach((p, k) => {
           const pid = vid + ".patches[" + k + "]";
-          if (!p.xpath || !String(p.xpath).trim()) errs.push(pid + ": 缺 xpath");
-          if (UNSTABLE_XPATH.test(p.xpath || "")) errs.push(pid + ": xpath 不得用 @string/@for 定位（可能命中多个节点），请改用 @name 或字段锚点");
-          if (PATCH_POSITIONS.indexOf(p.position) < 0) errs.push(pid + ": position 非法");
+          if (!p.xpath || !String(p.xpath).trim()) errs.push(pid + ": " + t("validate.missingXpath"));
+          if (UNSTABLE_XPATH.test(p.xpath || "")) errs.push(pid + ": " + t("validate.unstableXpath"));
+          if (PATCH_POSITIONS.indexOf(p.position) < 0) errs.push(pid + ": " + t("validate.invalidPosition"));
           if (p.position === "attributes") {
-            if (!p.attrs || !p.attrs.length) errs.push(pid + ": attributes 模式需要 attrs");
-            if (p.elements && p.elements.length) errs.push(pid + ": attributes 模式不接受 elements");
-            (p.attrs || []).forEach((a, ai) => { if (!a.name) errs.push(pid + ".attrs[" + ai + "]: 缺 name"); });
+            if (!p.attrs || !p.attrs.length) errs.push(pid + ": " + t("validate.attributesNeedAttrs"));
+            if (p.elements && p.elements.length) errs.push(pid + ": " + t("validate.attributesNoElements"));
+            (p.attrs || []).forEach((a, ai) => { if (!a.name) errs.push(pid + ".attrs[" + ai + "]: " + t("validate.missingPropName")); });
           } else if (p.attrs && p.attrs.length) {
-            errs.push(pid + ": position=" + p.position + " 不接受 attrs");
+            errs.push(pid + ": " + t("validate.positionNoAttrs", { viewType: p.position }));
           }
           validateElements(spec, p.elements || [], pid + ".elements", modelDef, errs);
           (p.elements || []).forEach((e, ei) => {
             if (e && STRUCTURE_SCOPE[e.kind] && STRUCTURE_SCOPE[e.kind].indexOf(b.viewType) < 0)
-              errs.push(pid + ".elements[" + ei + "]: " + e.kind + " 不适用于 viewType=" + b.viewType);
+              errs.push(pid + ".elements[" + ei + "]: " + e.kind + " " + t("validate.notForViewType", { viewType: b.viewType }));
           });
         });
         validateElements(spec, v.elements || [], vid + ".elements", modelDef, errs);
         if (!isExtension(v)) validateStructure(v.elements || [], vid + ".elements", b.viewType, errs);
       });
     });
-    (spec.compositions || []).forEach((c, i) => { if (!c.model) errs.push("compositions[" + i + "]: 缺 model"); if (!Array.isArray(c.views) || !c.views.length) errs.push("compositions[" + i + "]: 至少一个 view"); });
-    (spec.menus || []).forEach((m, i) => { if (!m.id) errs.push("menus[" + i + "]: 缺 id"); if (!m.name) errs.push("menus[" + i + "]: 缺 name"); });
+    (spec.compositions || []).forEach((c, i) => { if (!c.model) errs.push("compositions[" + i + "]: " + t("validate.missingModel")); if (!Array.isArray(c.views) || !c.views.length) errs.push("compositions[" + i + "]: " + t("validate.compositionNeedsView")); });
+    (spec.menus || []).forEach((m, i) => { if (!m.id) errs.push("menus[" + i + "]: " + t("validate.missingId")); if (!m.name) errs.push("menus[" + i + "]: " + t("validate.missingName")); });
     (spec.actions || []).forEach((a, i) => {
       const aid = "actions[" + i + "]";
-      if (!a.id) errs.push(aid + ": 缺 id");
-      if (a.type === "url" && !a.url) errs.push(aid + ": type=url 缺 url");
-      if (a.type === "server" && !a.model) errs.push(aid + ": type=server 缺 model");
-      if (a.type === "client" && !a.tag) errs.push(aid + ": type=client 缺 tag");
+      if (!a.id) errs.push(aid + ": " + t("validate.missingId"));
+      if (a.type === "url" && !a.url) errs.push(aid + ": " + t("validate.urlNeedsUrl"));
+      if (a.type === "server" && !a.model) errs.push(aid + ": " + t("validate.serverNeedsModel"));
+      if (a.type === "client" && !a.tag) errs.push(aid + ": " + t("validate.clientNeedsTag"));
     });
     return errs;
   }
 
-  // ── 序列化 ──
+  // ---- Serialization ----
   function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
   function attrsOf(e) {
     const skip = new Set(["kind", "children", "pages", "extra", "_i", "_id"]);
@@ -462,10 +470,10 @@
     spec.bindings.forEach((b) => { (b.views || []).forEach((v) => {
       const mode = v.mode || "primary";
       if (isCustomVType(spec, b.viewType) && mode === "primary")
-        lines.push("<!-- 自定义 view type '" + esc(b.viewType) + "' → 后端 B 生成 OWL 三件套 -->");
+        lines.push(t("validate.archCustomTypeComment", { viewType: esc(b.viewType) }));
       const rootTag = b.viewType === "list" || b.viewType === "tree" ? "tree" : b.viewType;
       if (mode === "extension") {
-        lines.push("<!-- 切片 " + esc(v.id) + " → inherit: " + esc(v.inherit || "") + " -->");
+        lines.push(t("validate.archSliceComment", { name: esc(v.id), model: esc(v.inherit || "") }));
         lines.push("<data>");
         (v.patches || []).forEach((p) => {
           const pos = p.position || "after";
@@ -486,77 +494,77 @@
     }); });
     return lines.join("\n");
   }
-  // 导出：剥离内部 _id / _i / _notebookActive
+  // Export: strip internal _id / _i / _notebookActive
   function toCleanSpec(spec) {
     const clone = JSON.parse(JSON.stringify(spec, (k, v) =>
       (k.startsWith("_") ? undefined : v)));
     return clone;
   }
 
-  // ── 模型注册表（设计器上下文，不写 DSL）──
+  // ---- Model registry (designer context, not written into the DSL) ----
   const SAMPLE_MODELS = {
     "res.partner": {
-      name: "res.partner", label: "联系人 / 客户",
+      name: "res.partner", label: t("demo.model.res.partner"),
       fields: [
-        { name: "name", type: "char", string: "名称", required: true },
-        { name: "email", type: "char", string: "邮箱", widget: "email" },
-        { name: "phone", type: "char", string: "电话", widget: "phone" },
-        { name: "website", type: "char", string: "网站", widget: "url" },
-        { name: "is_company", type: "boolean", string: "是公司" },
-        { name: "active", type: "boolean", string: "有效" },
-        { name: "category_id", type: "many2many", string: "标签", relation: "res.partner.category" },
-        { name: "company_id", type: "many2one", string: "公司", relation: "res.company" },
-        { name: "country_id", type: "many2one", string: "国家", relation: "res.country" },
-        { name: "street", type: "char", string: "街道" },
-        { name: "city", type: "char", string: "城市" },
-        { name: "zip", type: "char", string: "邮编" },
-        { name: "comment", type: "text", string: "内部备注" },
-        { name: "customer_rank", type: "integer", string: "客户级别" },
-        { name: "credit_limit", type: "monetary", string: "信用额度", relation: "res.currency" },
-        { name: "create_date", type: "datetime", string: "创建时间" }
+        { name: "name", type: "char", string: t("demo.rp.name"), required: true },
+        { name: "email", type: "char", string: t("demo.rp.email"), widget: "email" },
+        { name: "phone", type: "char", string: t("demo.rp.phone"), widget: "phone" },
+        { name: "website", type: "char", string: t("demo.rp.website"), widget: "url" },
+        { name: "is_company", type: "boolean", string: t("demo.rp.isCompany") },
+        { name: "active", type: "boolean", string: t("demo.rp.active") },
+        { name: "category_id", type: "many2many", string: t("demo.rp.tags"), relation: "res.partner.category" },
+        { name: "company_id", type: "many2one", string: t("demo.rp.company"), relation: "res.company" },
+        { name: "country_id", type: "many2one", string: t("demo.rp.country"), relation: "res.country" },
+        { name: "street", type: "char", string: t("demo.rp.street") },
+        { name: "city", type: "char", string: t("demo.rp.city") },
+        { name: "zip", type: "char", string: t("demo.rp.zip") },
+        { name: "comment", type: "text", string: t("demo.rp.comment") },
+        { name: "customer_rank", type: "integer", string: t("demo.rp.customerRank") },
+        { name: "credit_limit", type: "monetary", string: t("demo.rp.creditLimit"), relation: "res.currency" },
+        { name: "create_date", type: "datetime", string: t("demo.rp.createDate") }
       ]
     },
     "sale.order": {
-      name: "sale.order", label: "销售订单",
+      name: "sale.order", label: t("demo.model.sale.order"),
       fields: [
-        { name: "name", type: "char", string: "单号", readonly: true },
-        { name: "partner_id", type: "many2one", string: "客户", relation: "res.partner", required: true },
-        { name: "company_id", type: "many2one", string: "公司", relation: "res.company" },
-        { name: "date_order", type: "datetime", string: "订单日期" },
-        { name: "validity_date", type: "date", string: "报价有效期" },
-        { name: "state", type: "selection", string: "状态", readonly: true, selection: [["draft", "草稿"], ["sent", "已发送"], ["sale", "销售订单"], ["done", "已完成"], ["cancel", "已取消"]] },
-        { name: "user_id", type: "many2one", string: "销售员", relation: "res.users" },
-        { name: "pricelist_id", type: "many2one", string: "价格表", relation: "product.pricelist" },
-        { name: "order_line", type: "one2many", string: "订单明细", relation: "sale.order.line" },
-        { name: "note", type: "text", string: "备注" },
-        { name: "client_order_ref", type: "char", string: "客户单号" },
-        { name: "amount_total", type: "monetary", string: "总计", readonly: true, relation: "res.currency" }
+        { name: "name", type: "char", string: t("demo.so.name"), readonly: true },
+        { name: "partner_id", type: "many2one", string: t("demo.so.partner"), relation: "res.partner", required: true },
+        { name: "company_id", type: "many2one", string: t("demo.rp.company"), relation: "res.company" },
+        { name: "date_order", type: "datetime", string: t("demo.so.dateOrder") },
+        { name: "validity_date", type: "date", string: t("demo.so.validityDate") },
+        { name: "state", type: "selection", string: t("demo.so.state"), readonly: true, selection: [["draft", t("demo.state.draft")], ["sent", t("demo.state.sent")], ["sale", t("demo.state.sale")], ["done", t("demo.state.done")], ["cancel", t("demo.state.cancel")]] },
+        { name: "user_id", type: "many2one", string: t("demo.so.user"), relation: "res.users" },
+        { name: "pricelist_id", type: "many2one", string: t("demo.so.pricelist"), relation: "product.pricelist" },
+        { name: "order_line", type: "one2many", string: t("demo.so.orderLine"), relation: "sale.order.line" },
+        { name: "note", type: "text", string: t("demo.so.note") },
+        { name: "client_order_ref", type: "char", string: t("demo.so.customerRef") },
+        { name: "amount_total", type: "monetary", string: t("demo.so.amountTotal"), readonly: true, relation: "res.currency" }
       ]
     },
     "sale.order.line": {
-      name: "sale.order.line", label: "销售订单行",
+      name: "sale.order.line", label: t("demo.model.sale.order.line"),
       fields: [
-        { name: "sequence", type: "integer", string: "序号" },
-        { name: "name", type: "text", string: "描述" },
-        { name: "order_id", type: "many2one", string: "订单", relation: "sale.order", readonly: true },
-        { name: "product_id", type: "many2one", string: "产品", relation: "product.product", required: true },
-        { name: "product_uom_qty", type: "float", string: "数量", required: true },
-        { name: "product_uom", type: "many2one", string: "单位", relation: "uom.uom" },
-        { name: "price_unit", type: "float", string: "单价" },
-        { name: "discount", type: "float", string: "折扣 (%)" },
-        { name: "tax_id", type: "many2many", string: "税", relation: "account.tax" },
-        { name: "customer_lead", type: "float", string: "交期(天)" },
-        { name: "price_subtotal", type: "monetary", string: "小计", readonly: true, relation: "res.currency" },
-        { name: "price_total", type: "monetary", string: "含税总计", readonly: true, relation: "res.currency" },
-        { name: "qty_delivered", type: "float", string: "已交付", readonly: true },
-        { name: "qty_invoiced", type: "float", string: "已开票", readonly: true },
-        { name: "state", type: "selection", string: "状态", readonly: true, selection: [["draft", "草稿"], ["sale", "销售订单"], ["cancel", "已取消"]] },
-        { name: "currency_id", type: "many2one", string: "币种", relation: "res.currency", readonly: true },
-        { name: "company_id", type: "many2one", string: "公司", relation: "res.company" }
+        { name: "sequence", type: "integer", string: t("demo.sol.sequence") },
+        { name: "name", type: "text", string: t("demo.sol.name") },
+        { name: "order_id", type: "many2one", string: t("demo.sol.order"), relation: "sale.order", readonly: true },
+        { name: "product_id", type: "many2one", string: t("demo.sol.product"), relation: "product.product", required: true },
+        { name: "product_uom_qty", type: "float", string: t("demo.sol.qty"), required: true },
+        { name: "product_uom", type: "many2one", string: t("demo.sol.uom"), relation: "uom.uom" },
+        { name: "price_unit", type: "float", string: t("demo.sol.priceUnit") },
+        { name: "discount", type: "float", string: t("demo.sol.discount") },
+        { name: "tax_id", type: "many2many", string: t("demo.sol.tax"), relation: "account.tax" },
+        { name: "customer_lead", type: "float", string: t("demo.sol.lead") },
+        { name: "price_subtotal", type: "monetary", string: t("demo.sol.subtotal"), readonly: true, relation: "res.currency" },
+        { name: "price_total", type: "monetary", string: t("demo.sol.total"), readonly: true, relation: "res.currency" },
+        { name: "qty_delivered", type: "float", string: t("demo.sol.delivered"), readonly: true },
+        { name: "qty_invoiced", type: "float", string: t("demo.sol.invoiced"), readonly: true },
+        { name: "state", type: "selection", string: t("demo.so.state"), readonly: true, selection: [["draft", t("demo.state.draft")], ["sale", t("demo.state.sale")], ["cancel", t("demo.state.cancel")]] },
+        { name: "currency_id", type: "many2one", string: t("demo.sol.currency"), relation: "res.currency", readonly: true },
+        { name: "company_id", type: "many2one", string: t("demo.rp.company"), relation: "res.company" }
       ]
     }
   };
-  // 默认初始 spec（与 designer/ 原型等价，便于对比产物）
+  // Default initial spec (equivalent to the designer/ prototype, for output comparison)
   function defaultSpec() {
     return {
       module: "dsl_gen",
@@ -566,42 +574,42 @@
         views: [
           { id: "base", mode: "primary", elements: [
             { kind: "header", children: [
-              { kind: "button", name: "action_confirm", string: "确认订单", type: "object" },
-              { kind: "button", name: "action_quotation_send", string: "发送报价", type: "object" },
+              { kind: "button", name: "action_confirm", string: t("demo.confirmOrder"), type: "object" },
+              { kind: "button", name: "action_quotation_send", string: t("demo.sendQuotation"), type: "object" },
               { kind: "field", name: "state", widget: "statusbar" },
             ]},
             { kind: "div", class: "oe_title", children: [
-              { kind: "label", for: "name", string: "单号", class: "o_form_label" },
+              { kind: "label", for: "name", string: t("demo.so.name"), class: "o_form_label" },
               { kind: "field", name: "name", nolabel: true },
             ]},
-            { kind: "group", string: "主要信息", children: [
+            { kind: "group", string: t("demo.mainInfo"), children: [
               { kind: "field", name: "partner_id" },
               { kind: "field", name: "date_order" },
               { kind: "field", name: "user_id" },
             ]},
-            { kind: "group", string: "金额", children: [
+            { kind: "group", string: t("demo.amount"), children: [
               { kind: "field", name: "pricelist_id" },
               { kind: "field", name: "amount_total" },
             ]},
             { kind: "notebook", pages: [
-              { string: "订单明细", children: [ { kind: "field", name: "order_line" } ] },
-              { string: "备注", children: [ { kind: "field", name: "note" } ] },
+              { string: t("demo.orderLines"), children: [ { kind: "field", name: "order_line" } ] },
+              { string: t("demo.notes"), children: [ { kind: "field", name: "note" } ] },
             ] },
             { kind: "footer", children: [
-              { kind: "button", name: "action_save", string: "保存", type: "object" },
-              { kind: "button", name: "action_cancel", string: "取消", type: "object" },
+              { kind: "button", name: "action_save", string: t("demo.save"), type: "object" },
+              { kind: "button", name: "action_cancel", string: t("demo.cancel"), type: "object" },
             ]},
           ]},
-          { id: "slice_hide_amount", name: "隐藏金额（切片）", mode: "extension", inherit: "base",
+          { id: "slice_hide_amount", name: t("demo.hideAmountSlice"), mode: "extension", inherit: "base",
             patches: [
               { xpath: "//field[@name='amount_total']", position: "attributes", attrs: [{ name: "invisible", value: "1" }] },
-              { xpath: "//field[@name='note']", position: "after", elements: [{ kind: "field", name: "client_order_ref", string: "客户单号" }] },
+              { xpath: "//field[@name='note']", position: "after", elements: [{ kind: "field", name: "client_order_ref", string: t("demo.customerRef") }] },
             ] },
         ],
       }],
-      compositions: [{ kind: "act_window", id: "action_sale", model: "sale.order", name: "销售订单", views: [{ viewType: "form" }, { viewType: "list" }], target: "current" }],
+      compositions: [{ kind: "act_window", id: "action_sale", model: "sale.order", name: t("demo.salesOrder"), views: [{ viewType: "form" }, { viewType: "list" }], target: "current" }],
       actions: [],
-      menus: [{ id: "sale_root", name: "销售" }, { id: "sale_menu", name: "销售订单", action: "action_sale", parent: "sale_root" }],
+      menus: [{ id: "sale_root", name: t("demo.sales") }, { id: "sale_menu", name: t("demo.salesOrder"), action: "action_sale", parent: "sale_root" }],
       _modelRegistry: {},
     };
   }

@@ -1,25 +1,27 @@
 #!/usr/bin/env python3
 """
-Odoo 视图 arch → RELAX NG 校验包装器
-====================================
+Odoo view arch → RELAX NG validation wrapper
+===========================================
 
-把 Odoo 原生的 ``odoo/addons/base/rng/*.rng`` 直接包装为可编程校验器，
-对**视图 arch 片段**（而非 ``import_xml.rng`` 的 ``<record>`` 数据文件）做权威结构校验。
+Wraps Odoo's native ``odoo/addons/base/rng/*.rng`` directly as a programmable validator,
+performing authoritative structural validation on **view arch fragments** (rather than the
+``<record>`` data files governed by ``import_xml.rng``).
 
-与 SKILL.md 现有 `xmllint --relaxng import_xml.rng` 的区别：
-  - ``import_xml.rng`` 校验 ``<odoo><record>...`` 数据文件结构；
-  - 本模块校验 ``<form>``/``<tree>``/``<search>`` 等 **arch 内容本身**，粒度更精准，
-    正是规范 `docs/dsl_qweb_owl_specification.md` §6.5 定义的「RNG 终审」。
+Difference from the existing `xmllint --relaxng import_xml.rng` in SKILL.md:
+  - ``import_xml.rng`` validates the structure of ``<odoo><record>...`` data files;
+  - this module validates the **arch content itself** such as ``<form>``/``<tree>``/``<search>``,
+    with finer granularity — exactly the "RNG final review" defined in specification
+    `docs/dsl_qweb_owl_specification.md` §6.5.
 
-依赖：lxml（Odoo 环境自带）。无需 Odoo 运行时、无需数据库。
+Dependency: lxml (ships with the Odoo environment). No Odoo runtime or database required.
 
-用法：
+Usage:
   python3 rng_validate.py --view-type form --arch-file arch.xml
   python3 rng_validate.py --view-type list --arch-string '<tree><field name="x"/></tree>'
   python3 rng_validate.py --arch-file arch.xml --json
   ODOO_RNG_DIR=/path/to/base/rng python3 rng_validate.py --view-type form --arch-string ...
 
-退出码：0 = 无 ERROR（含 skip）；1 = 存在 ERROR。
+Exit codes: 0 = no ERROR (including skip); 1 = ERROR present.
 """
 from __future__ import annotations
 
@@ -32,13 +34,13 @@ from typing import Optional
 
 from lxml import etree
 
-# ── 默认 RNG 目录：用户指定的 Odoo 15 checkout；可用环境变量覆盖 ──
+# ── Default RNG directory: the user-specified Odoo 15 checkout; overridable via environment variable ──
 DEFAULT_RNG_DIR = os.environ.get(
     "ODOO_RNG_DIR",
     "/Users/jeffery/_project/topdon/USA/odoo-15.0.post20250115/odoo/addons/base/rng",
 )
 
-# 视图类型 → RNG 文件名（与 Odoo 15 base/rng 对齐）
+# View type → RNG filename (aligned with Odoo 15 base/rng)
 VIEW_TYPE_TO_RNG = {
     "form": "form_view.rng",
     "list": "tree_view.rng",
@@ -51,7 +53,7 @@ VIEW_TYPE_TO_RNG = {
     "dashboard": "dashboard_view.rng",
 }
 
-# arch 根标签 → 视图类型（用于未显式指定 view-type 时推断）
+# arch root tag → view type (used for inference when view-type is not explicitly given)
 ROOT_TAG_TO_VIEW_TYPE = {
     "form": "form",
     "tree": "list",
@@ -63,8 +65,8 @@ ROOT_TAG_TO_VIEW_TYPE = {
     "dashboard": "dashboard",
 }
 
-# libxml2 RELAX NG 校验错误码（xmlRelaxNGValidityError 枚举的常见值）
-# 仅作数字反查后备；主要依据消息关键词规范化（见 _normalize_code）。
+# libxml2 RELAX NG validation error codes (common values of the xmlRelaxNGValidityError enum)
+# Used only as a numeric lookup fallback; normalization primarily relies on message keywords (see _normalize_code).
 RELAXNG_ERR_CODES = {
     1001: "ELEMNAME", 1002: "ELEMNAMEREDEF", 1003: "ELEMNCNAME",
     1006: "EXTRACONTENT", 1007: "MISSING_ATTR", 1008: "INVALID_ATTR",
@@ -73,9 +75,9 @@ RELAXNG_ERR_CODES = {
 
 
 def _normalize_code(message: str, type_code: int) -> str:
-    """把 libxml2 RNG 校验消息规范为可读错误码，与 SKILL.md 术语对齐。
+    """Normalize libxml2 RNG validation messages into readable error codes, aligned with SKILL.md terminology.
 
-    优先消息关键词（稳定），数字码仅作后备。
+    Message keywords take priority (stable); numeric codes are only a fallback.
     """
     msg = message.lower()
     if "extra content" in msg or "did not expect element" in msg:
@@ -94,7 +96,7 @@ def _normalize_code(message: str, type_code: int) -> str:
 @dataclass
 class Issue:
     severity: str            # "error" | "warning" | "skip" | "info"
-    code: str                # 机器可读码
+    code: str                # machine-readable code
     message: str
     line: Optional[int] = None
     view_type: Optional[str] = None
@@ -120,7 +122,7 @@ _SCHEMA_CACHE: dict[str, "etree.RelaxNG | None"] = {}
 
 
 def _load_schema(view_type: str, rng_dir: str) -> tuple[Optional["etree.RelaxNG"], Optional[str]]:
-    """加载并缓存指定视图类型的 RNG schema。返回 (schema, error_msg)。"""
+    """Load and cache the RNG schema for the given view type. Returns (schema, error_msg)."""
     cache_key = f"{rng_dir}::{view_type}"
     if cache_key in _SCHEMA_CACHE:
         schema = _SCHEMA_CACHE[cache_key]
@@ -129,21 +131,21 @@ def _load_schema(view_type: str, rng_dir: str) -> tuple[Optional["etree.RelaxNG"
     rng_name = VIEW_TYPE_TO_RNG.get(view_type)
     if rng_name is None:
         _SCHEMA_CACHE[cache_key] = None
-        return None, f"未知视图类型: {view_type!r}（合法: {sorted(VIEW_TYPE_TO_RNG)}）"
+        return None, f"Unknown view type: {view_type!r} (valid: {sorted(VIEW_TYPE_TO_RNG)})"
 
     rng_path = os.path.join(rng_dir, rng_name)
     if not os.path.isfile(rng_path):
         _SCHEMA_CACHE[cache_key] = None
-        return None, f"RNG 文件缺失: {rng_path}（本 checkout 未提供 {rng_name}）"
+        return None, f"RNG file missing: {rng_path} (this checkout does not provide {rng_name})"
 
     try:
-        rng_tree = etree.parse(rng_path)  # lxml 自动解析 rng:include href="common.rng"
+        rng_tree = etree.parse(rng_path)  # lxml automatically resolves rng:include href="common.rng"
         schema = etree.RelaxNG(rng_tree)
         _SCHEMA_CACHE[cache_key] = schema
         return schema, None
-    except etree.RelaxNGParseError as exc:  # RNG 自身非法（理论上不该发生于 Odoo 官方文件）
+    except etree.RelaxNGParseError as exc:  # RNG itself is invalid (should not happen with official Odoo files)
         _SCHEMA_CACHE[cache_key] = None
-        return None, f"RNG 解析失败 {rng_path}: {exc}"
+        return None, f"RNG parse failed for {rng_path}: {exc}"
 
 
 def validate_arch(
@@ -151,15 +153,15 @@ def validate_arch(
     view_type: Optional[str] = None,
     rng_dir: Optional[str] = None,
 ) -> ValidationResult:
-    """对单个视图 arch 做 RNG 校验。arch 为 XML 字符串/字节。
+    """Perform RNG validation on a single view arch. arch is an XML string/bytes.
 
-    - 自动推断 view_type（未提供时依据根标签）。
-    - RNG 不可用时降级为 skip（不误判），绝不崩溃。
+    - Auto-infer view_type (from the root tag when not provided).
+    - Degrade to skip when RNG is unavailable (no false verdict), never crash.
     """
     rng_dir = rng_dir or DEFAULT_RNG_DIR
     result = ValidationResult(view_type=view_type, rng_file=None)
 
-    # 1) XML 良构性（前置快筛）
+    # 1) XML well-formedness (preliminary quick check)
     try:
         if isinstance(arch, str):
             arch_bytes = arch.encode("utf-8")
@@ -170,7 +172,7 @@ def validate_arch(
         result.well_formed = False
         result.issues.append(Issue(
             severity="error", code="XML_NOT_WELL_FORMED",
-            message=f"arch 不是良构 XML: {exc}", view_type=view_type,
+            message=f"arch is not well-formed XML: {exc}", view_type=view_type,
         ))
         return result
 
@@ -181,7 +183,8 @@ def validate_arch(
     if view_type is None:
         result.issues.append(Issue(
             severity="error", code="UNKNOWN_VIEW_TYPE",
-            message=f"无法从根标签 {root_tag!r} 推断视图类型，请显式传入 --view-type",
+            message=f"Cannot infer the view type from root tag {root_tag!r}; "
+                    f"please pass --view-type explicitly",
             view_type=None,
         ))
         return result
@@ -189,45 +192,45 @@ def validate_arch(
     rng_name = VIEW_TYPE_TO_RNG.get(view_type)
     result.rng_file = rng_name
 
-    # 2) 根标签与视图类型一致性提示
+    # 2) Root-tag / view-type consistency hint
     expected_root = {"list": "tree", "tree": "tree"}.get(view_type, view_type)
     if root_tag != expected_root:
         result.issues.append(Issue(
             severity="warning", code="ROOT_TAG_MISMATCH",
-            message=f"视图类型 {view_type!r} 期望根标签 <{expected_root}>，实际为 <{root_tag}>",
+            message=f"View type {view_type!r} expects root tag <{expected_root}>, got <{root_tag}>",
             view_type=view_type, rng_file=rng_name,
         ))
 
-    # 3) 加载 RNG（含优雅降级）
+    # 3) Load RNG (with graceful degradation)
     schema, err = _load_schema(view_type, rng_dir)
     if schema is None:
         result.issues.append(Issue(
             severity="skip", code="RNG_UNAVAILABLE",
-            message=f"RNG 终审跳过：{err}（回退到 IR 级检查）",
+            message=f"RNG final review skipped: {err} (falling back to IR-level checks)",
             view_type=view_type, rng_file=rng_name,
         ))
         return result
 
-    # 4) 执行 RELAX NG 校验
+    # 4) Run RELAX NG validation
     try:
         ok = schema.validate(doc)
-    except Exception as exc:  # 极端：校验器内部异常，不吞掉，转 error
+    except Exception as exc:  # Extreme case: internal validator exception; do not swallow, convert to error
         result.issues.append(Issue(
             severity="error", code="RNG_VALIDATE_CRASH",
-            message=f"RelaxNG 校验异常: {exc}", view_type=view_type, rng_file=rng_name,
+            message=f"RelaxNG validation exception: {exc}", view_type=view_type, rng_file=rng_name,
         ))
         return result
 
     if ok:
         result.issues.append(Issue(
             severity="info", code="RNG_PASS",
-            message=f"{view_type} arch 通过 {rng_name} 校验",
+            message=f"{view_type} arch passed {rng_name} validation",
             view_type=view_type, rng_file=rng_name,
         ))
     else:
         for entry in schema.error_log:
             code_name = _normalize_code(entry.message, entry.type)
-            # libxml2 校验错误的 level: 2=ERROR, 3=FATAL；warning=1
+            # libxml2 validation error levels: 2=ERROR, 3=FATAL; warning=1
             sev = "error" if entry.level >= 2 else "warning"
             result.issues.append(Issue(
                 severity=sev,
@@ -240,9 +243,10 @@ def validate_arch(
 
 
 def allowed_field_attributes(rng_dir: Optional[str] = None) -> set[str]:
-    """从 common.rng 的 ``define[@name='field']`` 抽取合法属性名集合。
+    """Extract the set of legal attribute names from ``define[@name='field']`` in common.rng.
 
-    用于 DSL IR 校验中 ``field.extra`` 键的「属不属于 Odoo」判定（规范 §3.2/§6.5）。
+    Used in DSL IR validation to decide whether a ``field.extra`` key "belongs to Odoo"
+    (specification §3.2/§6.5).
     """
     rng_dir = rng_dir or DEFAULT_RNG_DIR
     common_path = os.path.join(rng_dir, "common.rng")
@@ -258,7 +262,7 @@ def allowed_field_attributes(rng_dir: Optional[str] = None) -> set[str]:
         name = el.get("name")
         if name:
             attrs.add(name)
-    # 处理 define 内嵌套 choice/group 中的 attribute
+    # Handle attributes nested inside choice/group within the define
     for el in field_def.iter():
         if el.tag == f"{{{ns['rng']}}}attribute" and el.get("name"):
             attrs.add(el.get("name"))
@@ -266,13 +270,13 @@ def allowed_field_attributes(rng_dir: Optional[str] = None) -> set[str]:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Odoo 视图 arch RELAX NG 校验器")
+    parser = argparse.ArgumentParser(description="Odoo view arch RELAX NG validator")
     src = parser.add_mutually_exclusive_group(required=True)
-    src.add_argument("--arch-file", help="arch XML 文件路径")
-    src.add_argument("--arch-string", help="arch XML 字符串")
-    parser.add_argument("--view-type", help="视图类型: form/list/search/graph/pivot/calendar/activity/dashboard")
-    parser.add_argument("--rng-dir", default=None, help=f"RNG 目录（默认 {DEFAULT_RNG_DIR}）")
-    parser.add_argument("--json", action="store_true", help="输出 JSON")
+    src.add_argument("--arch-file", help="arch XML file path")
+    src.add_argument("--arch-string", help="arch XML string")
+    parser.add_argument("--view-type", help="view type: form/list/search/graph/pivot/calendar/activity/dashboard")
+    parser.add_argument("--rng-dir", default=None, help=f"RNG directory (default {DEFAULT_RNG_DIR})")
+    parser.add_argument("--json", action="store_true", help="output JSON")
     args = parser.parse_args(argv)
 
     if args.arch_file:

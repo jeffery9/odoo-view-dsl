@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""反向转换工具（Odoo 视图 arch → DSL）集成测试。
+"""Integration tests for the reverse-conversion tool (Odoo view arch → DSL).
 
-覆盖：单段 arch 片段、含 extension(xpath) 的 data XML、search filter、
-attrs 单键提取、未知标签 raw 逃逸，以及产物通过 schema/validate.py 门禁。
+Covers: single arch fragments, data XML with extension (xpath), search filters,
+single-key attrs extraction, raw escaping of unknown tags, and that output passes the schema/validate.py gate.
 """
 from __future__ import annotations
 
@@ -81,16 +81,16 @@ def test_form_fragment():
     assert binding["viewType"] == "form"
     kinds = []
     _find_kinds(binding["views"][0]["elements"], kinds)
-    # header 是一等结构元素：button 保留在 header.children 内，不再被穿透上提
+    # header is a first-class structural element: buttons remain in header.children and are no longer hoisted through
     assert "header" in kinds
     assert "button" in kinds
     assert binding["views"][0]["elements"][0]["kind"] == "header"
     assert binding["views"][0]["elements"][0]["children"][0]["kind"] == "button"
     assert "group" in kinds
     assert "notebook" in kinds
-    # 未知标签 newline → raw
+    # unknown tag newline → raw
     assert "raw" in kinds
-    # attrs 单键提取
+    # single-key attrs extraction
     state = next(e for e in binding["views"][0]["elements"]
                  if isinstance(e, dict) and e.get("kind") == "group")
     field = next(c for c in state["children"] if c.get("name") == "state")
@@ -100,7 +100,7 @@ def test_form_fragment():
 def test_records_with_extension():
     spec, warnings = arch_to_spec(RECORDS_XML, module="t")
     by_vt = {b["viewType"]: b for b in spec["bindings"]}
-    # form binding 含 primary + extension
+    # form binding contains primary + extension
     form = by_vt["form"]
     modes = [v["mode"] for v in form["views"]]
     assert "primary" in modes and "extension" in modes
@@ -108,7 +108,7 @@ def test_records_with_extension():
     assert ext["inherit"] == "sale_view_order_form"
     assert ext["patches"][0]["xpath"] == "//sheet"
     assert ext["patches"][0]["position"] == "inside"
-    # search binding 含 filter
+    # search binding contains filter
     search = by_vt["search"]
     kinds = []
     _find_kinds(search["views"][0]["elements"], kinds)
@@ -116,7 +116,7 @@ def test_records_with_extension():
 
 
 def test_schema_gateway():
-    """产物必须通过仓库 schema/validate.py 门禁（含反例拦截）。"""
+    """Output must pass the repository's schema/validate.py gate (including negative cases)."""
     for xml, model in [(FORM_XML, "sale.order"), (RECORDS_XML, None)]:
         spec, _ = arch_to_spec(xml, module="t", model=model)
         tmp = ROOT / "tests" / "_tmp_to_dsl.yaml"
@@ -126,7 +126,7 @@ def test_schema_gateway():
             [sys.executable, str(ROOT / "schema" / "validate.py"), str(tmp)],
             capture_output=True, text=True,
         )
-        assert r.returncode == 0, f"schema 门禁失败:\n{r.stdout}\n{r.stderr}"
+        assert r.returncode == 0, f"schema gate failed:\n{r.stdout}\n{r.stderr}"
         tmp.unlink()
 
 
@@ -134,4 +134,4 @@ if __name__ == "__main__":
     test_form_fragment()
     test_records_with_extension()
     test_schema_gateway()
-    print("=== test_to_dsl 全部通过 ===")
+    print("=== test_to_dsl: all passed ===")
