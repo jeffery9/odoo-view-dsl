@@ -489,7 +489,7 @@ viewTypeBinding:
 2. 以 `validator/` 为基座（vendored 自 `odoo-qweb-diagnostics`），实现 **Element / View / ViewTypeBinding / Composition IR 解析 + 静态校验**（model/type 合法性、inherit 链收敛无环、xpath 目标存在、字段归属、a11y 缺失、Composition 引用的 view type 可达）。
 
 **其次做（按需）：**
-> 注：G1 生成器已落地于**独立项目** `/Users/jeffery/Downloads/odoo-view-dsl`（包 `oview`：后端 A/B + `pipeline`；已端到端自测，补全 §9 的 G1 与 G3），本项目不重复实现。
+> 注：G1 生成器已落地于本仓库的 `oview/` 包（后端 A/B + `pipeline`；已端到端自测，补全 §9 的 G1 与 G3）。
 
 3. 后端 A 生成器（View → `ir.ui.view`；ViewTypeBinding → primary+extension 记录集；Composition → `ir.actions.act_window`）。
 4. 后端 B 生成器（自定义 View → OWL 组件；ViewTypeBinding → 组件组合；Composition(dashboard) → 布局组件）。

@@ -491,7 +491,7 @@ All of the above are declarative first-class elements with **zero `raw`**. The g
 2. Using `validator/` as the base (vendored from `odoo-qweb-diagnostics`), implement **Element / View / ViewTypeBinding / Composition IR parsing + static validation** (validity of model/type, inherit chain convergence without cycles, xpath target existence, field ownership, missing a11y, reachability of view types referenced by Composition).
 
 **Do next (as needed):**
-> Note: the G1 generator has been implemented in a **separate project** `/Users/jeffery/Downloads/odoo-view-dsl` (package `oview`: Backend A/B + `pipeline`; end-to-end self-tested, covering G1 and G3 of §9); this project does not reimplement it.
+> Note: the G1 generator has been implemented in this repository's `oview/` package (Backend A/B + `pipeline`; end-to-end self-tested, covering G1 and G3 of §9).
 
 3. Backend A generator (View → `ir.ui.view`; ViewTypeBinding → set of primary+extension records; Composition → `ir.actions.act_window`).
 4. Backend B generator (custom View → OWL component; ViewTypeBinding → component composition; Composition(dashboard) → layout component).
